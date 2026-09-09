@@ -82,7 +82,7 @@ export default function BookRide() {
 
   // Navigation states
   const [activeTab, setActiveTab] = useState('home'); // 'home' | 'my-rides' | 'alerts' | 'profile'
-  const [bookingMode, setBookingMode] = useState(null); // null | 'passenger' | 'rider'
+  const [bookingMode, setBookingMode] = useState('passenger'); // Default to passenger mode for instant 1-tap booking!
 
   // Booking states
   const [pickup, setPickup] = useState({ address: '', lat: '', lng: '' });
@@ -827,17 +827,34 @@ export default function BookRide() {
           <div className="flex-1 flex flex-col relative min-h-0">
             
             {/* Booking Top Nav */}
-            <div className="h-12 bg-[#090d16] border-b border-slate-800/80 px-4 flex items-center justify-between z-15 shrink-0">
-              <button
-                onClick={() => setBookingMode(null)}
-                className="text-xs font-semibold text-slate-400 hover:text-white flex items-center space-x-1"
-              >
-                <span>← Back to Home</span>
-              </button>
-              <span className="text-xs font-bold uppercase tracking-wider text-emerald-400">
-                {bookingMode === 'passenger' ? 'Find a Co-Rider' : 'Publish Route Offer'}
-              </span>
-              <div className="w-8"></div>
+            <div className="bg-[#090d16] border-b border-slate-800/80 p-3 z-15 shrink-0">
+              {/* Segmented Mode Switcher */}
+              <div className="bg-slate-950 p-1 rounded-2xl border border-slate-800 flex items-center max-w-xs mx-auto">
+                <button
+                  type="button"
+                  onClick={() => setBookingMode('passenger')}
+                  className={`flex-1 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center space-x-1.5 ${
+                    bookingMode === 'passenger'
+                      ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <span>🛵</span>
+                  <span>Find a Co-Rider</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBookingMode('rider')}
+                  className={`flex-1 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center space-x-1.5 ${
+                    bookingMode === 'rider'
+                      ? 'bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/20'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <span>🚗</span>
+                  <span>Offer Seats</span>
+                </button>
+              </div>
             </div>
 
             {/* Map Container */}
@@ -866,14 +883,38 @@ export default function BookRide() {
 
             {/* Location Forms */}
             <div className="p-5 space-y-4 flex-1 pb-32">
-              <div className="mb-2">
-                <h2 className="text-xl font-extrabold text-white tracking-tight">
-                  {bookingMode === 'passenger' ? 'Find a Co-Rider' : 'Publish Your Trip'}
-                </h2>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  {bookingMode === 'passenger' ? 'Search for carpoolers & bike poolers going your direction.' : 'Offer empty seats to commuters on your route.'}
-                </p>
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-xl font-extrabold text-white tracking-tight">
+                    {bookingMode === 'passenger' ? 'Find a Co-Rider' : 'Publish Your Trip'}
+                  </h2>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    {bookingMode === 'passenger' ? 'Search for carpoolers & bike poolers going your direction.' : 'Offer empty seats to commuters on your route.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (navigator.geolocation) {
+                      navigator.geolocation.getCurrentPosition(
+                        (pos) => {
+                          setPickup({
+                            address: 'Current GPS Location',
+                            lat: pos.coords.latitude,
+                            lng: pos.coords.longitude,
+                          });
+                        },
+                        () => alert('Please enable location access in your browser.')
+                      );
+                    }
+                  }}
+                  className="bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 text-[10px] font-bold px-2.5 py-1.5 rounded-xl transition flex items-center space-x-1 shrink-0"
+                >
+                  <span>📍</span>
+                  <span>GPS Auto-Detect</span>
+                </button>
               </div>
+
               <div className="relative">
                 <LocationPicker
                   label="Pickup Location"
@@ -910,6 +951,29 @@ export default function BookRide() {
                 >
                   Pin Active
                 </button>
+              </div>
+
+              {/* Quick Destination Shortcut Chips */}
+              <div className="space-y-1.5 pt-0.5">
+                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wide">Quick Destination Shortcuts:</span>
+                <div className="flex items-center space-x-2 overflow-x-auto pb-1.5 no-scrollbar">
+                  {[
+                    { label: '🏢 Office', address: 'Cyber City, Gurgaon', lat: 28.4950, lng: 77.0895 },
+                    { label: '🏠 Home', address: 'Connaught Place, Delhi', lat: 28.6315, lng: 77.2167 },
+                    { label: '🎓 College', address: 'DU North Campus, Delhi', lat: 28.6890, lng: 77.2080 },
+                    { label: '🚉 Metro Station', address: 'Rajiv Chowk Metro, Delhi', lat: 28.6328, lng: 77.2197 },
+                    { label: '✈️ Airport', address: 'IGI Airport T3, Delhi', lat: 28.5562, lng: 77.1000 },
+                  ].map((chip, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => setDrop({ address: chip.address, lat: chip.lat, lng: chip.lng })}
+                      className="bg-[#0e1422] border border-slate-800 hover:border-emerald-500/60 hover:bg-emerald-500/10 text-slate-200 text-[11px] font-semibold px-3 py-1.5 rounded-xl whitespace-nowrap transition-all shrink-0 active:scale-95 flex items-center space-x-1"
+                    >
+                      <span>{chip.label}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
 
               {/* Ride Type Grid */}
