@@ -82,7 +82,7 @@ export default function BookRide() {
 
   // Navigation states
   const [activeTab, setActiveTab] = useState('home'); // 'home' | 'my-rides' | 'alerts' | 'profile'
-  const [bookingMode, setBookingMode] = useState('passenger'); // Default to passenger mode for instant 1-tap booking!
+  const [bookingMode, setBookingMode] = useState(null); // null | 'passenger' | 'rider'
 
   // Booking states
   const [pickup, setPickup] = useState({ address: '', lat: '', lng: '' });
@@ -827,34 +827,17 @@ export default function BookRide() {
           <div className="flex-1 flex flex-col relative min-h-0">
             
             {/* Booking Top Nav */}
-            <div className="bg-[#090d16] border-b border-slate-800/80 p-3 z-15 shrink-0">
-              {/* Segmented Mode Switcher */}
-              <div className="bg-slate-950 p-1 rounded-2xl border border-slate-800 flex items-center max-w-xs mx-auto">
-                <button
-                  type="button"
-                  onClick={() => setBookingMode('passenger')}
-                  className={`flex-1 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center space-x-1.5 ${
-                    bookingMode === 'passenger'
-                      ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  <span>🛵</span>
-                  <span>Find a Co-Rider</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setBookingMode('rider')}
-                  className={`flex-1 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center space-x-1.5 ${
-                    bookingMode === 'rider'
-                      ? 'bg-cyan-500 text-slate-950 shadow-md shadow-cyan-500/20'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  <span>🚗</span>
-                  <span>Offer Seats</span>
-                </button>
-              </div>
+            <div className="h-12 bg-[#090d16] border-b border-slate-800/80 px-4 flex items-center justify-between z-15 shrink-0">
+              <button
+                onClick={() => setBookingMode(null)}
+                className="text-xs font-semibold text-slate-400 hover:text-white flex items-center space-x-1"
+              >
+                <span>← Back to Home</span>
+              </button>
+              <span className="text-xs font-bold uppercase tracking-wider text-emerald-400">
+                {bookingMode === 'passenger' ? 'Find a Co-Rider' : 'Publish Route Offer'}
+              </span>
+              <div className="w-8"></div>
             </div>
 
             {/* Map Container */}
@@ -883,36 +866,13 @@ export default function BookRide() {
 
             {/* Location Forms */}
             <div className="p-5 space-y-4 flex-1 pb-32">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-xl font-extrabold text-white tracking-tight">
-                    {bookingMode === 'passenger' ? 'Find a Co-Rider' : 'Publish Your Trip'}
-                  </h2>
-                  <p className="text-xs text-slate-400 mt-0.5">
-                    {bookingMode === 'passenger' ? 'Search for carpoolers & bike poolers going your direction.' : 'Offer empty seats to commuters on your route.'}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (navigator.geolocation) {
-                      navigator.geolocation.getCurrentPosition(
-                        (pos) => {
-                          setPickup({
-                            address: 'Current GPS Location',
-                            lat: pos.coords.latitude,
-                            lng: pos.coords.longitude,
-                          });
-                        },
-                        () => alert('Please enable location access in your browser.')
-                      );
-                    }
-                  }}
-                  className="bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 text-[10px] font-bold px-2.5 py-1.5 rounded-xl transition flex items-center space-x-1 shrink-0"
-                >
-                  <span>📍</span>
-                  <span>GPS Auto-Detect</span>
-                </button>
+              <div className="mb-2">
+                <h2 className="text-xl font-extrabold text-white tracking-tight">
+                  {bookingMode === 'passenger' ? 'Find a Co-Rider' : 'Publish Your Trip'}
+                </h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  {bookingMode === 'passenger' ? 'Search for carpoolers & bike poolers going your direction.' : 'Offer empty seats to commuters on your route.'}
+                </p>
               </div>
 
               <div className="relative">
