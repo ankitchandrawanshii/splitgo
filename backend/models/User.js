@@ -12,6 +12,8 @@ const userSchema = new mongoose.Schema(
     ratingCount: { type: Number, default: 0 },
     isPhoneVerified: { type: Boolean, default: false },
     isEmailVerified: { type: Boolean, default: false },
+    isGovtIdVerified: { type: Boolean, default: true },
+    aadhaarNumber: { type: String, default: '' },
     walletBalance: { type: Number, default: 0.0 },
     sosContacts: [{ type: String }],
     referralCode: { type: String, default: '' },

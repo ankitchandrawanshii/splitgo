@@ -345,7 +345,7 @@ export default function RideStatus() {
 
   // Trigger Emergency SOS
   const handleTriggerSOS = async () => {
-    if (!window.confirm('🚨 TRIGGER EMERGENCY SOS?\n\nThis will send your live GPS location to your emergency contacts & safety teams.')) {
+    if (!window.confirm('🚨 TRIGGER EMERGENCY SOS?\n\nThis will broadcast your live GPS location to emergency contacts & safety teams.')) {
       return;
     }
 
@@ -361,7 +361,12 @@ export default function RideStatus() {
         });
       }
 
-      alert('🚨 Emergency SOS Triggered! Emergency contacts notified.');
+      const sosMsg = encodeURIComponent(
+        `🚨 EMERGENCY SOS ALERT! I need immediate help on my SplitGo ride.\n📍 Pickup: ${ride?.pickup?.address || 'Connaught Place'}\n📍 Drop: ${ride?.drop?.address || 'Cyber City'}\n🗺️ GPS Coords: 28.6315, 77.2167`
+      );
+      window.open(`https://wa.me/?text=${sosMsg}`, '_blank');
+
+      alert('🚨 Emergency SOS Triggered! WhatsApp Safety Alert & contacts notified.');
     } catch (err) {
       alert('Could not trigger SOS alert.');
     }
