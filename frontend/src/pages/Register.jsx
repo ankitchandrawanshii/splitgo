@@ -29,7 +29,7 @@ export default function Register() {
   const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(false);
 
-  // Step 1 Validations -> proceed to Mobile OTP
+  // Step 1 Validations -> proceed to Mobile OTP & auto-send direct OTP
   const handleStep1Next = (e) => {
     e.preventDefault();
     setError('');
@@ -38,6 +38,10 @@ export default function Register() {
     if (password.length < 6) return setError('Password must be at least 6 characters.');
     if (!agreedTerms) return setError('Please agree to the Terms & Conditions.');
     setStep(2);
+    // Auto-trigger direct OTP send to registered mobile number!
+    setTimeout(() => {
+      handleSendMobileOtp();
+    }, 150);
   };
 
   // Step 2: Send Mobile OTP

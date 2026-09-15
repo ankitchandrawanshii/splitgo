@@ -29,11 +29,14 @@ export default function Verify() {
   const needsEmail = user?.email && user.email.trim() !== '';
   const isFullyVerified = phoneVerified && (!needsEmail || emailVerified);
 
-  // Sync state if user changes out-of-band
+  // Sync state & auto-send direct OTP to registered mobile number
   useEffect(() => {
     if (user) {
       setPhoneVerified(user.isPhoneVerified || false);
       setEmailVerified(user.isEmailVerified || false);
+      if (user.phone && !user.isPhoneVerified && !mobileOtpSent) {
+        handleSendMobileOtp();
+      }
     }
   }, [user]);
 
