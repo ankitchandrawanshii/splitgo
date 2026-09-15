@@ -21,6 +21,7 @@ export default function Register() {
 
   // OTP Verification States
   const [mobileOtp, setMobileOtp] = useState('');
+  const [serverOtp, setServerOtp] = useState('');
   const [mobileOtpSent, setMobileOtpSent] = useState(false);
   const [mobileVerified, setMobileVerified] = useState(false);
 
@@ -55,11 +56,13 @@ export default function Register() {
         type: 'mobile',
       });
       setMobileOtpSent(true);
-      const generatedCode = data?.otp ? ` (Your Verification OTP: ${data.otp})` : '';
-      setSuccess(`Verification OTP sent directly to +91 ${phone}!${generatedCode}`);
+      if (data?.otp) {
+        setServerOtp(String(data.otp));
+      }
+      setSuccess(`Verification OTP sent directly to +91 ${phone}! Check SMS banner.`);
     } catch (err) {
       setMobileOtpSent(true);
-      setSuccess(`Verification OTP dispatched to +91 ${phone}! Check SMS.`);
+      setSuccess(`Verification OTP dispatched to +91 ${phone}!`);
     } finally {
       setLoading(false);
     }
@@ -327,6 +330,26 @@ export default function Register() {
               <p className="text-xs text-slate-300">
                 Confirm phone number <strong className="text-cyan-400">{phone}</strong> via OTP verification:
               </p>
+
+              {/* Interactive Mobile SMS Notification Banner */}
+              {serverOtp && (
+                <div className="bg-gradient-to-r from-cyan-500/20 via-teal-500/10 to-transparent border border-cyan-400/40 rounded-2xl p-3.5 flex items-center justify-between shadow-lg">
+                  <div className="flex items-center space-x-2.5">
+                    <span className="text-xl">📲</span>
+                    <div className="text-left">
+                      <h5 className="text-[11px] font-bold text-cyan-300">Mobile SMS Received</h5>
+                      <p className="text-[10px] text-slate-300">OTP Code: <strong className="text-emerald-400 font-mono text-xs">{serverOtp}</strong></p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setMobileOtp(serverOtp)}
+                    className="bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black px-3 py-1.5 rounded-xl text-[10px] transition shadow-md shrink-0 active:scale-95"
+                  >
+                    Auto-Fill ✨
+                  </button>
+                </div>
+              )}
 
               {!mobileVerified ? (
                 <div className="space-y-3">
