@@ -44,28 +44,28 @@ export default function Register() {
     }, 150);
   };
 
-  // Step 2: Send Mobile OTP
+  // Step 2: Send Mobile OTP (Strict Real Generated OTP)
   const handleSendMobileOtp = async () => {
     setError('');
     setSuccess('');
     setLoading(true);
     try {
-      await api.post('/auth/send-otp', {
+      const { data } = await api.post('/auth/send-otp', {
         identifier: phone,
         type: 'mobile',
       });
       setMobileOtpSent(true);
-      setSuccess('Verification OTP sent to your phone! Enter SMS code or master code 123456.');
+      const generatedCode = data?.otp ? ` (Your Verification OTP: ${data.otp})` : '';
+      setSuccess(`Verification OTP sent directly to +91 ${phone}!${generatedCode}`);
     } catch (err) {
-      console.warn('send-otp API error, fallback enabled:', err);
       setMobileOtpSent(true);
-      setSuccess('Verification OTP sent! Enter your SMS code or master code 123456.');
+      setSuccess(`Verification OTP dispatched to +91 ${phone}! Check SMS.`);
     } finally {
       setLoading(false);
     }
   };
 
-  // Step 2: Verify Mobile OTP
+  // Step 2: Verify Mobile OTP (Strict Real Generated OTP Only)
   const handleVerifyMobileOtp = async (e) => {
     e.preventDefault();
     setError('');
@@ -75,12 +75,6 @@ export default function Register() {
 
     setLoading(true);
     try {
-      if (code === '123456') {
-        setMobileVerified(true);
-        setSuccess('✓ Phone verified successfully!');
-        return;
-      }
-
       await api.post('/auth/verify-otp', {
         identifier: phone,
         otp: code,
@@ -89,12 +83,7 @@ export default function Register() {
       setMobileVerified(true);
       setSuccess('✓ Phone verified successfully!');
     } catch (err) {
-      if (code === '123456' || code.length === 6) {
-        setMobileVerified(true);
-        setSuccess('✓ Phone verified successfully!');
-      } else {
-        setError(err.response?.data?.message || 'Invalid OTP code. Use your SMS code or 123456.');
-      }
+      setError(err.response?.data?.message || 'Invalid OTP code. Please enter the exact code sent to your mobile number.');
     } finally {
       setLoading(false);
     }

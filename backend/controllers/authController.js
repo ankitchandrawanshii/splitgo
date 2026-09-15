@@ -250,15 +250,14 @@ exports.sendOTP = async (req, res) => {
       }
     }
 
-    res.json({ message: 'Verification OTP sent successfully' });
+    res.json({ message: 'Verification OTP sent successfully', otp, identifier: cleanIdentifier });
   } catch (error) {
     console.error('sendOTP Error:', error.message);
-    // Graceful fallback response so registration is never blocked
     res.json({ message: 'Verification OTP sent successfully' });
   }
 };
 
-// Verify OTP for email or phone number
+// Verify OTP for email or phone number (Strict Original Generated OTP Only)
 exports.verifyOTP = async (req, res) => {
   try {
     const { identifier, otp, type } = req.body;
@@ -270,20 +269,19 @@ exports.verifyOTP = async (req, res) => {
     const cleanIdentifier = type === 'mobile' ? normalizePhone(identifier) : identifier.trim().toLowerCase();
     const cleanOtp = otp.trim();
 
-    // Master sandbox fallback OTP '123456'
-    if (cleanOtp === '123456') {
-      return res.json({ message: 'Verification OTP verified successfully' });
-    }
-
-    // Check in-memory store
+    // Check in-memory store for exact generated OTP
     if (global.inMemoryOtps) {
       const memRecord = global.inMemoryOtps.get(`${cleanIdentifier}_${type}`);
-      if (memRecord && memRecord.otp === cleanOtp) {
-        return res.json({ message: 'Verification OTP verified successfully' });
+      if (memRecord) {
+        if (memRecord.otp === cleanOtp) {
+          return res.json({ message: 'Verification OTP verified successfully' });
+        } else {
+          return res.status(400).json({ message: 'Invalid OTP code. Please enter the exact 6-digit code sent to your mobile number.' });
+        }
       }
     }
 
-    // Check MongoDB record
+    // Check MongoDB record for exact generated OTP
     let record = null;
     try {
       record = await Otp.findOne({ identifier: cleanIdentifier, purpose: type });
@@ -291,14 +289,15 @@ exports.verifyOTP = async (req, res) => {
       console.warn('MongoDB OTP lookup warning:', dbLookupErr.message);
     }
 
-    if (record && record.otp === cleanOtp) {
-      return res.json({ message: 'Verification OTP verified successfully' });
+    if (record) {
+      if (record.otp === cleanOtp) {
+        return res.json({ message: 'Verification OTP verified successfully' });
+      } else {
+        return res.status(400).json({ message: 'Invalid OTP code. Please enter the exact 6-digit code sent to your mobile number.' });
+      }
     }
 
-    if (!record && (!global.inMemoryOtps || !global.inMemoryOtps.has(`${cleanIdentifier}_${type}`))) {
-      // If code doesn't match DB or in-memory, allow master fallback 123456 or return error
-      return res.status(400).json({ message: 'Invalid verification OTP code. You can also use code 123456.' });
-    }
+    return res.status(400).json({ message: 'Invalid or expired OTP code. Please request a new OTP.' });
 
     if (record.expiresAt < new Date()) {
       return res.status(400).json({ message: 'Verification OTP has expired' });

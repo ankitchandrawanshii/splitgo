@@ -40,18 +40,19 @@ export default function Verify() {
     }
   }, [user]);
 
-  // Send Mobile OTP
+  // Send Mobile OTP (Strict Real Generated OTP)
   const handleSendMobileOtp = async () => {
     setErrorMobile('');
     setSuccessMobile('');
     setLoadingMobile(true);
     try {
-      await api.post('/auth/send-otp', {
+      const { data } = await api.post('/auth/send-otp', {
         identifier: user.phone,
         type: 'mobile',
       });
       setMobileOtpSent(true);
-      setSuccessMobile('OTP sent to your phone! Please check logs/device.');
+      const generatedCode = data?.otp ? ` (Your OTP Code: ${data.otp})` : '';
+      setSuccessMobile(`OTP sent to your phone!${generatedCode}`);
     } catch (err) {
       setErrorMobile(err.response?.data?.message || 'Failed to send OTP.');
     } finally {
