@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { SignedIn, SignedOut, SignInButton, UserButton } from '@clerk/react';
+import { Show, SignInButton, UserButton } from '@clerk/react';
 
 export default function Home() {
   const [openFaq, setOpenFaq] = useState(null);
@@ -81,7 +81,7 @@ export default function Home() {
 
         {/* Action Button Right */}
         <div className="flex items-center gap-3">
-          <SignedIn>
+          <Show when="signed-in">
             <Link
               to="/book"
               className="bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold px-5 py-2.5 rounded-xl text-xs transition-colors flex items-center space-x-1.5 shadow-lg shadow-emerald-500/10"
@@ -90,15 +90,15 @@ export default function Home() {
               <span className="text-sm font-bold">→</span>
             </Link>
             <UserButton afterSignOutUrl="/" />
-          </SignedIn>
-          <SignedOut>
+          </Show>
+          <Show when="signed-out">
             <SignInButton mode="modal">
               <button className="bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold px-5 py-2.5 rounded-xl text-xs transition-colors flex items-center space-x-1.5 shadow-lg shadow-emerald-500/10">
                 <span>Sign In</span>
                 <span className="text-sm font-bold">→</span>
               </button>
             </SignInButton>
-          </SignedOut>
+          </Show>
         </div>
       </header>
 
@@ -146,15 +146,15 @@ export default function Home() {
           </p>
 
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4 w-full max-w-sm pt-6">
-            <SignedIn>
+            <Show when="signed-in">
               <Link
                 to="/book"
                 className="w-full bg-gradient-to-r from-emerald-500 to-sky-600 hover:from-emerald-600 hover:to-sky-700 text-slate-950 font-bold px-8 py-4 rounded-2xl shadow-xl shadow-emerald-500/15 active:scale-[0.99] transition-all text-sm"
               >
                 Go to Booking Dashboard ⚡
               </Link>
-            </SignedIn>
-            <SignedOut>
+            </Show>
+            <Show when="signed-out">
               <SignInButton mode="modal">
                 <button className="w-full sm:flex-1 bg-gradient-to-r from-emerald-500 to-sky-600 hover:from-emerald-600 hover:to-sky-700 text-slate-950 font-bold px-6 py-4 rounded-2xl shadow-xl shadow-emerald-500/15 active:scale-[0.99] transition-all text-sm">
                   Start Commuting
@@ -165,7 +165,7 @@ export default function Home() {
                   Create Ride Account
                 </button>
               </SignInButton>
-            </SignedOut>
+            </Show>
           </div>
         </div>
       </section>

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
-import { SignedIn, SignedOut, RedirectToSignIn } from '@clerk/react';
+import { Show, RedirectToSignIn } from '@clerk/react';
 import { AuthProvider } from './context/AuthContext';
 import BookRide from './pages/BookRide';
 import RideStatus from './pages/RideStatus';
@@ -58,8 +58,8 @@ function AppRoutes() {
         path="/login"
         element={
           <>
-            <SignedIn><Navigate to="/book" replace /></SignedIn>
-            <SignedOut><RedirectToSignIn /></SignedOut>
+            <Show when="signed-in"><Navigate to="/book" replace /></Show>
+            <Show when="signed-out"><RedirectToSignIn /></Show>
           </>
         }
       />
@@ -67,8 +67,8 @@ function AppRoutes() {
         path="/register"
         element={
           <>
-            <SignedIn><Navigate to="/book" replace /></SignedIn>
-            <SignedOut><RedirectToSignIn /></SignedOut>
+            <Show when="signed-in"><Navigate to="/book" replace /></Show>
+            <Show when="signed-out"><RedirectToSignIn /></Show>
           </>
         }
       />
@@ -76,8 +76,8 @@ function AppRoutes() {
         path="/book"
         element={
           <>
-            <SignedIn><BookRide /></SignedIn>
-            <SignedOut><RedirectToSignIn /></SignedOut>
+            <Show when="signed-in"><BookRide /></Show>
+            <Show when="signed-out"><RedirectToSignIn /></Show>
           </>
         }
       />
