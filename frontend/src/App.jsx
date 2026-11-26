@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate } from 'react-router-dom';
 import { SignedIn, SignedOut, RedirectToSignIn } from '@clerk/react';
 import { AuthProvider } from './context/AuthContext';
 import BookRide from './pages/BookRide';
@@ -91,9 +91,7 @@ export default function App() {
   return (
     <GlobalErrorBoundary>
       <AuthProvider>
-        <BrowserRouter>
-          <AppRoutes />
-        </BrowserRouter>
+        <AppRoutes />
       </AuthProvider>
     </GlobalErrorBoundary>
   );
