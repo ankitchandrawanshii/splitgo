@@ -1,9 +1,8 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
+import { SignedIn, SignedOut, SignInButton, UserButton } from '@clerk/react';
 
 export default function Home() {
-  const { user } = useAuth();
   const [openFaq, setOpenFaq] = useState(null);
 
   // Toggle FAQ accordion item
@@ -80,15 +79,26 @@ export default function Home() {
           <button className="hover:text-white transition-colors cursor-not-allowed opacity-50">Support</button>
         </nav>
 
-        {/* Action Button Right (Brumm CTA style) */}
-        <div>
-          <Link
-            to={user ? '/book' : '/login'}
-            className="bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold px-5 py-2.5 rounded-xl text-xs transition-colors flex items-center space-x-1.5 shadow-lg shadow-emerald-500/10"
-          >
-            <span>Launch App</span>
-            <span className="text-sm font-bold">→</span>
-          </Link>
+        {/* Action Button Right */}
+        <div className="flex items-center gap-3">
+          <SignedIn>
+            <Link
+              to="/book"
+              className="bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold px-5 py-2.5 rounded-xl text-xs transition-colors flex items-center space-x-1.5 shadow-lg shadow-emerald-500/10"
+            >
+              <span>Launch App</span>
+              <span className="text-sm font-bold">→</span>
+            </Link>
+            <UserButton afterSignOutUrl="/" />
+          </SignedIn>
+          <SignedOut>
+            <SignInButton mode="modal">
+              <button className="bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold px-5 py-2.5 rounded-xl text-xs transition-colors flex items-center space-x-1.5 shadow-lg shadow-emerald-500/10">
+                <span>Sign In</span>
+                <span className="text-sm font-bold">→</span>
+              </button>
+            </SignInButton>
+          </SignedOut>
         </div>
       </header>
 
@@ -136,29 +146,26 @@ export default function Home() {
           </p>
 
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4 w-full max-w-sm pt-6">
-            {user ? (
+            <SignedIn>
               <Link
                 to="/book"
                 className="w-full bg-gradient-to-r from-emerald-500 to-sky-600 hover:from-emerald-600 hover:to-sky-700 text-slate-950 font-bold px-8 py-4 rounded-2xl shadow-xl shadow-emerald-500/15 active:scale-[0.99] transition-all text-sm"
               >
                 Go to Booking Dashboard ⚡
               </Link>
-            ) : (
-              <>
-                <Link
-                  to="/login"
-                  className="w-full sm:flex-1 bg-gradient-to-r from-emerald-500 to-sky-600 hover:from-emerald-600 hover:to-sky-700 text-slate-950 font-bold px-6 py-4 rounded-2xl shadow-xl shadow-emerald-500/15 active:scale-[0.99] transition-all text-sm"
-                >
+            </SignedIn>
+            <SignedOut>
+              <SignInButton mode="modal">
+                <button className="w-full sm:flex-1 bg-gradient-to-r from-emerald-500 to-sky-600 hover:from-emerald-600 hover:to-sky-700 text-slate-950 font-bold px-6 py-4 rounded-2xl shadow-xl shadow-emerald-500/15 active:scale-[0.99] transition-all text-sm">
                   Start Commuting
-                </Link>
-                <Link
-                  to="/register"
-                  className="w-full sm:flex-1 bg-slate-950/40 hover:bg-slate-850 border border-slate-800 text-slate-350 font-semibold px-6 py-4 rounded-2xl text-xs transition"
-                >
+                </button>
+              </SignInButton>
+              <SignInButton mode="modal">
+                <button className="w-full sm:flex-1 bg-slate-950/40 hover:bg-slate-850 border border-slate-800 text-slate-350 font-semibold px-6 py-4 rounded-2xl text-xs transition">
                   Create Ride Account
-                </Link>
-              </>
-            )}
+                </button>
+              </SignInButton>
+            </SignedOut>
           </div>
         </div>
       </section>
