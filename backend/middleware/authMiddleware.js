@@ -1,18 +1,17 @@
-const jwt = require('jsonwebtoken');
-const JWT_SECRET = process.env.JWT_SECRET || 'splitgo_super_secret_jwt_key_2026_safe_fallback';
+const { clerkMiddleware, getAuth } = require('@clerk/express');
 
-module.exports = function protect(req, res, next) {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return res.status(401).json({ message: 'Not authorized, no token' });
-  }
+// Clerk middleware to attach auth to every request
+const clerkAuth = clerkMiddleware();
 
-  try {
-    const token = authHeader.split(' ')[1];
-    const decoded = jwt.verify(token, JWT_SECRET);
-    req.user = { id: decoded.id };
-    next();
-  } catch (error) {
-    res.status(401).json({ message: 'Not authorized, token failed' });
+// Protect route — must be signed in via Clerk
+function protect(req, res, next) {
+  const { userId } = getAuth(req);
+  if (!userId) {
+    return res.status(401).json({ message: 'Not authorized. Please sign in.' });
   }
-};
+  req.user = { id: userId };
+  next();
+}
+
+module.exports = protect;
+module.exports.clerkAuth = clerkAuth;

@@ -12,6 +12,7 @@ const cors = require('cors');
 const http = require('http');
 const { Server } = require('socket.io');
 const connectDB = require('./config/db');
+const { clerkAuth } = require('./middleware/authMiddleware');
 
 const authRoutes = require('./routes/authRoutes');
 const rideRoutes = require('./routes/rideRoutes');
@@ -29,6 +30,9 @@ app.use(cors({
   allowedHeaders: ['Content-Type', 'Authorization']
 }));
 app.use(express.json());
+
+// Clerk auth middleware — attaches auth info to every request
+app.use(clerkAuth);
 
 // Attach io to req so controllers can emit events if needed
 app.use((req, res, next) => {
