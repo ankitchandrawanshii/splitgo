@@ -28,7 +28,7 @@ const normalizePhone = (p) => {
 
 exports.register = async (req, res) => {
   try {
-    const { name, phone, email, password, role, isPhoneVerified, isEmailVerified } = req.body;
+    const { name, phone, email, password, role, gender, isPhoneVerified, isEmailVerified } = req.body;
 
     const rawPhone = phone ? phone.trim() : '';
     const last10 = normalizePhone(rawPhone);
@@ -47,6 +47,7 @@ exports.register = async (req, res) => {
     if (existing) {
       existing.name = name || existing.name;
       if (email) existing.email = email;
+      if (gender) existing.gender = gender;
       existing.password = hashedPassword;
       existing.isPhoneVerified = true;
       await existing.save();
@@ -56,6 +57,7 @@ exports.register = async (req, res) => {
         name: existing.name,
         phone: existing.phone,
         email: existing.email,
+        gender: existing.gender,
         role: existing.role,
         isPhoneVerified: existing.isPhoneVerified,
         isEmailVerified: existing.isEmailVerified,
@@ -67,6 +69,7 @@ exports.register = async (req, res) => {
       name,
       phone: last10, // store clean 10-digit base
       email,
+      gender: gender || 'male',
       password: hashedPassword,
       role,
       isPhoneVerified: isPhoneVerified || false,
@@ -78,6 +81,7 @@ exports.register = async (req, res) => {
       name: user.name,
       phone: user.phone,
       email: user.email,
+      gender: user.gender,
       role: user.role,
       isPhoneVerified: user.isPhoneVerified,
       isEmailVerified: user.isEmailVerified,
@@ -359,13 +363,54 @@ exports.getMe = async (req, res) => {
   }
 };
 
+// POST /api/auth/clerk-sync -> Sync Clerk user profile (name, phone, email, gender) with MongoDB
+exports.clerkSync = async (req, res) => {
+  try {
+    const user = req.mongoUser || (await User.findById(req.user.id));
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    const { name, phone, email, gender, isPhoneVerified, isEmailVerified } = req.body;
+    if (name && name.trim()) user.name = name.trim();
+    if (email !== undefined && email.trim()) user.email = email.trim().toLowerCase();
+    if (gender && ['female', 'male', 'other'].includes(gender)) user.gender = gender;
+    if (typeof isPhoneVerified === 'boolean') user.isPhoneVerified = isPhoneVerified;
+    if (typeof isEmailVerified === 'boolean') user.isEmailVerified = isEmailVerified;
+
+    if (phone && phone.trim()) {
+      const cleanPhone = normalizePhone(phone);
+      const conflict = await User.findOne({ phone: cleanPhone, _id: { $ne: user._id } });
+      if (!conflict) {
+        user.phone = cleanPhone;
+      }
+    }
+
+    await user.save();
+    const safeUser = user.toObject();
+    delete safeUser.password;
+    res.json(safeUser);
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
 // PATCH /api/auth/profile -> Update user profile & vehicle details
 exports.updateProfile = async (req, res) => {
   try {
-    const { vehicleDetails } = req.body;
+    const { vehicleDetails, name, phone, email, gender } = req.body;
     const user = await User.findById(req.user.id);
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
+    }
+
+    if (name && name.trim()) user.name = name.trim();
+    if (email && email.trim()) user.email = email.trim().toLowerCase();
+    if (gender && ['female', 'male', 'other'].includes(gender)) user.gender = gender;
+    if (phone && phone.trim()) {
+      const cleanPhone = normalizePhone(phone);
+      const conflict = await User.findOne({ phone: cleanPhone, _id: { $ne: user._id } });
+      if (!conflict) user.phone = cleanPhone;
     }
 
     if (vehicleDetails) {

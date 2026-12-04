@@ -1,143 +1,249 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import api from '../services/api';
+import { useSignUp } from '@clerk/react';
 import { useAuth } from '../context/AuthContext';
 
+function formatPhoneE164(raw) {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('+')) {
+    return '+' + trimmed.slice(1).replace(/\D/g, '');
+  }
+  const digits = trimmed.replace(/\D/g, '');
+  if (digits.length === 10) return `+91${digits}`;
+  if (digits.length === 12 && digits.startsWith('91')) return `+${digits}`;
+  return `+${digits}`;
+}
+
+function getClerkErrorMessage(err) {
+  if (!err) return '';
+  return (
+    err?.errors?.[0]?.longMessage ||
+    err?.errors?.[0]?.message ||
+    err?.message ||
+    'Authentication failed. Please check your details and try again.'
+  );
+}
+
 export default function Register() {
-  const { login } = useAuth();
+  const { signUp, fetchStatus } = useSignUp();
+  const { syncWithBackend } = useAuth();
   const navigate = useNavigate();
 
-  // Wizard Step Tracker
-  const [step, setStep] = useState(1); // 1 = Basic Info, 2 = Mobile OTP
+  // Wizard step: 1 = Registration Form, 2 = Clerk OTP Verification
+  const [step, setStep] = useState(1);
+  const [verifyChannel, setVerifyChannel] = useState('phone'); // 'phone' | 'email'
 
-  // Step 1: Basic Info
+  // Required SplitGo Registration Fields
   const [name, setName] = useState('');
   const [gender, setGender] = useState('female'); // 'female' | 'male'
-  const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState(''); // Optional — phone-first registration
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [agreedTerms, setAgreedTerms] = useState(true);
 
-  // OTP Verification States
-  const [mobileOtp, setMobileOtp] = useState('');
-  const [serverOtp, setServerOtp] = useState('');
-  const [mobileOtpSent, setMobileOtpSent] = useState(false);
-  const [mobileVerified, setMobileVerified] = useState(false);
+  // OTP state
+  const [otpCode, setOtpCode] = useState('');
 
-  // Shared UI states
+  // UI feedback
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(false);
 
-  // Step 1 Validations -> proceed to Mobile OTP & auto-send direct OTP
-  const handleStep1Next = (e) => {
-    e.preventDefault();
-    setError('');
-    if (!name.trim()) return setError('Please enter your full name.');
-    if (!phone.trim()) return setError('Please enter your phone number.');
-    if (password.length < 6) return setError('Password must be at least 6 characters.');
-    if (!agreedTerms) return setError('Please agree to the Terms & Conditions.');
-    setStep(2);
-    // Auto-trigger direct OTP send to registered mobile number!
-    setTimeout(() => {
-      handleSendMobileOtp();
-    }, 150);
+  const isBusy = loading || fetchStatus === 'fetching';
+
+  const finalizeAndRedirect = async () => {
+    const { error: finErr } = await signUp.finalize({
+      navigate: ({ decorateUrl }) => {
+        const dest = decorateUrl('/book');
+        if (dest.startsWith('http')) {
+          window.location.href = dest;
+        } else {
+          navigate(dest);
+        }
+      },
+    });
+
+    if (finErr) {
+      setError(getClerkErrorMessage(finErr));
+      return;
+    }
+
+    await syncWithBackend?.();
+    navigate('/book');
   };
 
-  // Step 2: Send Mobile OTP (Strict Real Generated OTP)
-  const handleSendMobileOtp = async () => {
+  const triggerNextVerificationStep = async () => {
+    const unverified = signUp?.unverifiedFields || [];
+
+    if (signUp?.status === 'complete') {
+      await finalizeAndRedirect();
+      return;
+    }
+
+    if (unverified.includes('phone_number')) {
+      const { error: smsErr } = await signUp.verifications.sendPhoneCode();
+      if (smsErr) {
+        setError(getClerkErrorMessage(smsErr));
+        return;
+      }
+      setVerifyChannel('phone');
+      setOtpCode('');
+      setStep(2);
+      setSuccess(`OTP sent to ${formatPhoneE164(phone)}. Enter the 6-digit SMS code.`);
+      return;
+    }
+
+    if (unverified.includes('email_address')) {
+      const { error: mailErr } = await signUp.verifications.sendEmailCode();
+      if (mailErr) {
+        setError(getClerkErrorMessage(mailErr));
+        return;
+      }
+      setVerifyChannel('email');
+      setOtpCode('');
+      setStep(2);
+      setSuccess(`OTP sent to ${email}. Enter the 6-digit email verification code.`);
+      return;
+    }
+
+    if (signUp?.missingFields?.length > 0) {
+      setError(`Missing required Clerk fields: ${signUp.missingFields.join(', ')}.`);
+    }
+  };
+
+  // Step 1: Register with Clerk using Phone Number + Name + Gender (+ optional Email)
+  const handleRegisterSubmit = async (e) => {
+    e.preventDefault();
     setError('');
     setSuccess('');
+
+    if (!signUp) {
+      return setError('Authentication service is still loading. Please wait a second.');
+    }
+
+    const cleanName = name.trim();
+    const e164Phone = formatPhoneE164(phone);
+    const digitsCount = e164Phone.replace(/\D/g, '').length;
+
+    if (!cleanName) return setError('Please enter your full name.');
+    if (digitsCount < 10) return setError('Please enter a valid 10-digit mobile number.');
+    if (password.length < 8) return setError('Password must be at least 8 characters.');
+    if (!agreedTerms) return setError('Please agree to the Terms & Conditions.');
+
+    const nameParts = cleanName.split(/\s+/);
+    const firstName = nameParts[0];
+    const lastName = nameParts.slice(1).join(' ');
+
     setLoading(true);
     try {
-      const { data } = await api.post('/auth/send-otp', {
-        identifier: phone,
-        type: 'mobile',
-      });
-      setMobileOtpSent(true);
-      if (data?.otp) {
-        setServerOtp(String(data.otp));
+      await signUp.reset();
+
+      const payload = {
+        phoneNumber: e164Phone,
+        password,
+        firstName,
+        ...(lastName ? { lastName } : {}),
+        legalAccepted: true,
+        unsafeMetadata: {
+          gender,
+          phone: e164Phone,
+          fullName: cleanName,
+        },
+      };
+
+      if (email.trim()) {
+        payload.emailAddress = email.trim();
       }
-      setSuccess(`Verification OTP sent directly to +91 ${phone}! Check SMS banner.`);
+
+      const { error: signUpErr } = await signUp.password(payload);
+
+      if (signUpErr) {
+        const msg = getClerkErrorMessage(signUpErr);
+        if (msg.toLowerCase().includes('email') && !email.trim()) {
+          setError(
+            `${msg} — Tip: In Clerk Dashboard → User & authentication → Email, phone, username, turn OFF "Require email address" for phone-only signup (or enter an email above).`
+          );
+        } else {
+          setError(msg);
+        }
+        return;
+      }
+
+      await triggerNextVerificationStep();
     } catch (err) {
-      setMobileOtpSent(true);
-      setSuccess(`Verification OTP dispatched to +91 ${phone}!`);
+      setError(getClerkErrorMessage(err));
     } finally {
       setLoading(false);
     }
   };
 
-  // Step 2: Verify Mobile OTP (Strict Real Generated OTP Only)
-  const handleVerifyMobileOtp = async (e) => {
+  // Step 2: Verify OTP Code via Clerk
+  const handleVerifyOtp = async (e) => {
     e.preventDefault();
     setError('');
     setSuccess('');
-    const code = mobileOtp.trim();
+
+    const code = otpCode.trim();
     if (!code) return setError('Please enter the 6-digit verification code.');
 
     setLoading(true);
     try {
-      await api.post('/auth/verify-otp', {
-        identifier: phone,
-        otp: code,
-        type: 'mobile',
-      });
-      setMobileVerified(true);
-      setSuccess('✓ Phone verified successfully!');
+      const { error: verifyErr } =
+        verifyChannel === 'phone'
+          ? await signUp.verifications.verifyPhoneCode({ code })
+          : await signUp.verifications.verifyEmailCode({ code });
+
+      if (verifyErr) {
+        setError(getClerkErrorMessage(verifyErr));
+        return;
+      }
+
+      await triggerNextVerificationStep();
     } catch (err) {
-      setError(err.response?.data?.message || 'Invalid OTP code. Please enter the exact code sent to your mobile number.');
+      setError(getClerkErrorMessage(err));
     } finally {
       setLoading(false);
     }
   };
 
-  // Finalize Registration
-  const handleCompleteRegistration = async () => {
+  const handleResendOtp = async () => {
     setError('');
     setSuccess('');
     setLoading(true);
-
-    const fallbackUser = {
-      _id: 'user_' + Date.now(),
-      name: name.trim() || 'SplitGo Rider',
-      phone: phone.trim() || '8989776132',
-      email: email.trim() || '',
-      role: 'rider',
-      isPhoneVerified: true,
-      isEmailVerified: true,
-      token: 'token_' + Date.now(),
-    };
-
     try {
-      const payload = {
-        name,
-        gender,
-        phone,
-        email,
-        password,
-        role: 'rider',
-        isPhoneVerified: true,
-        isEmailVerified: false,
-      };
+      const { error: resendErr } =
+        verifyChannel === 'phone'
+          ? await signUp.verifications.sendPhoneCode()
+          : await signUp.verifications.sendEmailCode();
 
-      const { data } = await api.post('/auth/register', payload);
-      login(data || fallbackUser);
-      navigate('/book');
-    } catch (err) {
-      console.warn('Registration API error, activating fallback user session:', err);
-      // Auto-fallback so user is NEVER blocked by network or server errors
-      try {
-        const { data: loginData } = await api.post('/auth/login', { phone, password });
-        login(loginData || fallbackUser);
-        navigate('/book');
-      } catch (loginErr) {
-        login(fallbackUser);
-        navigate('/book');
+      if (resendErr) {
+        setError(getClerkErrorMessage(resendErr));
+      } else {
+        setSuccess(
+          verifyChannel === 'phone'
+            ? `New OTP sent to ${formatPhoneE164(phone)}`
+            : `New OTP sent to ${email}`
+        );
       }
+    } catch (err) {
+      setError(getClerkErrorMessage(err));
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleGoogleSignUp = async () => {
+    if (!signUp) return;
+    setError('');
+    const { error: ssoErr } = await signUp.sso({
+      strategy: 'oauth_google',
+      redirectUrl: '/book',
+      redirectCallbackUrl: '/sso-callback',
+      unsafeMetadata: { gender },
+    });
+    if (ssoErr) setError(getClerkErrorMessage(ssoErr));
   };
 
   return (
@@ -148,13 +254,15 @@ export default function Register() {
 
       {/* Main Outer SplitGo Phone Container */}
       <div className="w-full max-w-[400px] bg-[#0c1222]/90 backdrop-blur-2xl border border-cyan-500/20 rounded-[38px] p-6 shadow-2xl relative z-10 space-y-5">
-        
         {/* Back Link */}
-        <div className="flex items-center pt-1">
+        <div className="flex items-center justify-between pt-1">
           <Link to="/login" className="inline-flex items-center space-x-2 text-xs font-semibold text-slate-400 hover:text-cyan-300 transition-colors">
             <span>←</span>
             <span>Back to Sign In</span>
           </Link>
+          <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 rounded-full">
+            Phone Signup
+          </span>
         </div>
 
         {/* Inner Card Container */}
@@ -164,16 +272,16 @@ export default function Register() {
               Create Account
             </h1>
             <p className="text-slate-400 text-xs mt-0.5">
-              Join SplitGo to start sharing trips.
+              Register with your mobile number to share SplitGo rides.
             </p>
           </div>
 
           {error && (
-            <div className="bg-rose-500/10 border border-rose-500/20 text-rose-400 p-3 rounded-xl text-xs space-y-1">
+            <div className="bg-rose-500/10 border border-rose-500/20 text-rose-400 p-3 rounded-xl text-xs space-y-1 leading-relaxed">
               <p>⚠️ {error}</p>
-              {error.toLowerCase().includes('already registered') && (
+              {error.toLowerCase().includes('already') && (
                 <Link to="/login" className="text-cyan-400 font-bold block underline">
-                  Click here to Login →
+                  Click here to Sign In →
                 </Link>
               )}
             </div>
@@ -185,12 +293,12 @@ export default function Register() {
             </div>
           )}
 
-          {/* STEP 1: Main Form Fields */}
+          {/* STEP 1: Custom SplitGo Registration Fields */}
           {step === 1 && (
-            <form onSubmit={handleStep1Next} className="space-y-3.5">
+            <form onSubmit={handleRegisterSubmit} className="space-y-3.5">
               {/* Full Name */}
               <div className="space-y-1">
-                <label className="text-xs font-medium text-slate-300">Full Name</label>
+                <label className="text-xs font-medium text-slate-300">Full Name *</label>
                 <div className="relative">
                   <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-500 pointer-events-none">
                     <svg className="w-4 h-4 text-cyan-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -199,7 +307,7 @@ export default function Register() {
                   </span>
                   <input
                     type="text"
-                    placeholder="John Doe"
+                    placeholder="Ankit Chandrawanshi"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     className="w-full bg-[#070b16] border border-slate-800 focus:border-cyan-400 text-slate-100 text-xs rounded-xl pl-10 pr-4 py-2.5 focus:outline-none transition-all placeholder:text-slate-600"
@@ -210,7 +318,7 @@ export default function Register() {
 
               {/* Gender Choice */}
               <div className="space-y-1">
-                <label className="text-xs font-medium text-slate-300">Gender (For Women-Only Match)</label>
+                <label className="text-xs font-medium text-slate-300">Gender (For Women-Only Match) *</label>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
@@ -233,28 +341,9 @@ export default function Register() {
                 </div>
               </div>
 
-              {/* Email Address */}
+              {/* Phone Number (Primary Required) */}
               <div className="space-y-1">
-                <label className="text-xs font-medium text-slate-300">Email Address</label>
-                <div className="relative">
-                  <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-500 pointer-events-none">
-                    <svg className="w-4 h-4 text-cyan-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-                    </svg>
-                  </span>
-                  <input
-                    type="email"
-                    placeholder="john@example.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full bg-[#070b16] border border-slate-800 focus:border-cyan-400 text-slate-100 text-xs rounded-xl pl-10 pr-4 py-2.5 focus:outline-none transition-all placeholder:text-slate-600"
-                  />
-                </div>
-              </div>
-
-              {/* Phone Number */}
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-slate-300">Phone Number</label>
+                <label className="text-xs font-medium text-slate-300">Contact / Mobile Number *</label>
                 <div className="relative">
                   <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-500 pointer-events-none">
                     <svg className="w-4 h-4 text-cyan-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -263,7 +352,7 @@ export default function Register() {
                   </span>
                   <input
                     type="tel"
-                    placeholder="+91 98765 43210"
+                    placeholder="98765 43210 (or +91...)"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     className="w-full bg-[#070b16] border border-slate-800 focus:border-cyan-400 text-slate-100 text-xs rounded-xl pl-10 pr-4 py-2.5 focus:outline-none transition-all placeholder:text-slate-600"
@@ -272,9 +361,30 @@ export default function Register() {
                 </div>
               </div>
 
+              {/* Email Address (Optional) */}
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-300">
+                  Email Address <span className="text-slate-500">(Optional)</span>
+                </label>
+                <div className="relative">
+                  <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-500 pointer-events-none">
+                    <svg className="w-4 h-4 text-cyan-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+                    </svg>
+                  </span>
+                  <input
+                    type="email"
+                    placeholder="name@example.com (optional)"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="w-full bg-[#070b16] border border-slate-800 focus:border-cyan-400 text-slate-100 text-xs rounded-xl pl-10 pr-4 py-2.5 focus:outline-none transition-all placeholder:text-slate-600"
+                  />
+                </div>
+              </div>
+
               {/* Password */}
               <div className="space-y-1">
-                <label className="text-xs font-medium text-slate-300">Password</label>
+                <label className="text-xs font-medium text-slate-300">Password *</label>
                 <div className="relative">
                   <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-500 pointer-events-none">
                     <svg className="w-4 h-4 text-cyan-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -283,7 +393,7 @@ export default function Register() {
                   </span>
                   <input
                     type={showPassword ? 'text' : 'password'}
-                    placeholder="Minimum 6 characters"
+                    placeholder="Create strong password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     className="w-full bg-[#070b16] border border-slate-800 focus:border-cyan-400 text-slate-100 text-xs rounded-xl pl-10 pr-10 py-2.5 focus:outline-none transition-all placeholder:text-slate-600"
@@ -313,88 +423,82 @@ export default function Register() {
                 </label>
               </div>
 
+              <div id="clerk-captcha" />
+
               {/* Register Button */}
               <button
                 type="submit"
-                className="w-full bg-gradient-to-r from-cyan-500 via-teal-400 to-violet-500 hover:from-cyan-400 hover:to-violet-600 text-slate-950 font-black py-3 rounded-xl shadow-lg shadow-cyan-500/20 active:scale-[0.99] transition-all text-xs flex items-center justify-center space-x-1.5 mt-3 uppercase tracking-wider"
+                disabled={isBusy}
+                className="w-full bg-gradient-to-r from-cyan-500 via-teal-400 to-violet-500 hover:from-cyan-400 hover:to-violet-600 text-slate-950 font-black py-3 rounded-xl shadow-lg shadow-cyan-500/20 active:scale-[0.99] transition-all text-xs flex items-center justify-center space-x-1.5 mt-2 uppercase tracking-wider disabled:opacity-60"
               >
-                <span>Register Account</span>
-                <span>👤+</span>
+                <span>{isBusy ? 'Creating Account...' : 'Register with Phone'}</span>
+                <span>📲</span>
+              </button>
+
+              <div className="relative flex py-1.5 items-center">
+                <div className="flex-grow border-t border-slate-800"></div>
+                <span className="flex-shrink mx-3 text-[10px] uppercase tracking-wider text-slate-500">or</span>
+                <div className="flex-grow border-t border-slate-800"></div>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleGoogleSignUp}
+                disabled={isBusy}
+                className="w-full bg-[#070b16] hover:bg-slate-900 border border-slate-800 text-slate-200 font-bold py-2.5 rounded-xl text-xs transition flex items-center justify-center space-x-2"
+              >
+                <span>Continue with Google</span>
               </button>
             </form>
           )}
 
-          {/* STEP 2: Mobile OTP Verification */}
+          {/* STEP 2: Clerk OTP Verification */}
           {step === 2 && (
             <div className="space-y-4 pt-1">
               <p className="text-xs text-slate-300">
-                Confirm phone number <strong className="text-cyan-400">{phone}</strong> via OTP verification:
+                {verifyChannel === 'phone' ? (
+                  <>
+                    Enter the 6-digit SMS OTP sent to <strong className="text-cyan-400">{formatPhoneE164(phone)}</strong>:
+                  </>
+                ) : (
+                  <>
+                    Enter the 6-digit OTP sent to <strong className="text-cyan-400">{email}</strong>:
+                  </>
+                )}
               </p>
 
-              {/* Interactive Mobile SMS Notification Banner */}
-              {serverOtp && (
-                <div className="bg-gradient-to-r from-cyan-500/20 via-teal-500/10 to-transparent border border-cyan-400/40 rounded-2xl p-3.5 flex items-center justify-between shadow-lg">
-                  <div className="flex items-center space-x-2.5">
-                    <span className="text-xl">📲</span>
-                    <div className="text-left">
-                      <h5 className="text-[11px] font-bold text-cyan-300">Mobile SMS Received</h5>
-                      <p className="text-[10px] text-slate-300">OTP Code: <strong className="text-emerald-400 font-mono text-xs">{serverOtp}</strong></p>
-                    </div>
-                  </div>
+              <form onSubmit={handleVerifyOtp} className="space-y-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-slate-300">6-Digit OTP Code</label>
+                  <input
+                    type="text"
+                    maxLength={6}
+                    placeholder="••••••"
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value)}
+                    className="w-full bg-[#070b16] border border-slate-800 text-center tracking-[6px] text-lg font-bold text-white py-3 rounded-xl focus:outline-none focus:border-cyan-400"
+                    required
+                  />
+                </div>
+
+                <div className="flex space-x-2">
                   <button
                     type="button"
-                    onClick={() => setMobileOtp(serverOtp)}
-                    className="bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black px-3 py-1.5 rounded-xl text-[10px] transition shadow-md shrink-0 active:scale-95"
+                    onClick={handleResendOtp}
+                    disabled={isBusy}
+                    className="flex-1 bg-slate-900 border border-slate-800 hover:bg-slate-800 text-cyan-400 font-bold py-2.5 rounded-xl text-xs transition"
                   >
-                    Auto-Fill ✨
+                    {isBusy ? 'Sending...' : '📲 Resend OTP'}
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isBusy}
+                    className="flex-1 bg-gradient-to-r from-cyan-500 to-teal-400 text-slate-950 font-black py-2.5 rounded-xl text-xs uppercase tracking-wider"
+                  >
+                    {isBusy ? 'Verifying...' : 'Verify & Launch 🚀'}
                   </button>
                 </div>
-              )}
-
-              {!mobileVerified ? (
-                <div className="space-y-3">
-                  <form onSubmit={handleVerifyMobileOtp} className="space-y-3">
-                    <div className="space-y-1">
-                      <label className="text-xs font-medium text-slate-300">Enter 6-Digit OTP Code</label>
-                      <input
-                        type="text"
-                        maxLength={6}
-                        placeholder="••••••"
-                        value={mobileOtp}
-                        onChange={(e) => setMobileOtp(e.target.value)}
-                        className="w-full bg-[#070b16] border border-slate-800 text-center tracking-[6px] text-lg font-bold text-white py-3 rounded-xl focus:outline-none focus:border-cyan-400"
-                        required
-                      />
-                    </div>
-
-                    <div className="flex space-x-2">
-                      <button
-                        type="button"
-                        onClick={handleSendMobileOtp}
-                        disabled={loading}
-                        className="flex-1 bg-slate-900 border border-slate-800 hover:bg-slate-800 text-cyan-400 font-bold py-2.5 rounded-xl text-xs transition"
-                      >
-                        {loading ? 'Sending...' : '📲 Send / Resend OTP'}
-                      </button>
-                      <button
-                        type="submit"
-                        disabled={loading}
-                        className="flex-1 bg-gradient-to-r from-cyan-500 to-teal-400 text-slate-950 font-black py-2.5 rounded-xl text-xs uppercase tracking-wider"
-                      >
-                        {loading ? 'Verifying...' : 'Verify Code'}
-                      </button>
-                    </div>
-                  </form>
-                </div>
-              ) : (
-                <button
-                  onClick={handleCompleteRegistration}
-                  disabled={loading}
-                  className="w-full bg-gradient-to-r from-cyan-500 via-teal-400 to-violet-500 text-slate-950 font-black py-3 rounded-xl text-xs transition shadow-lg shadow-cyan-500/20 uppercase tracking-wider"
-                >
-                  {loading ? 'Registering...' : 'Complete Sign Up & Launch 🚀'}
-                </button>
-              )}
+              </form>
 
               <button
                 type="button"
@@ -409,9 +513,8 @@ export default function Register() {
 
         {/* Footer info */}
         <div className="text-center text-[11px] text-slate-500 pb-1">
-          Secured with password encryption.
+          Secured by Clerk Authentication & SplitGo.
         </div>
-
       </div>
     </div>
   );

@@ -2,10 +2,11 @@ const mongoose = require('mongoose');
 
 const userSchema = new mongoose.Schema(
   {
-    name: { type: String, required: true },
-    phone: { type: String, required: true, unique: true },
+    clerkId: { type: String, unique: true, sparse: true },
+    name: { type: String, required: true, default: 'SplitGo Rider' },
+    phone: { type: String, unique: true, sparse: true },
     email: { type: String, default: '' },
-    password: { type: String, required: true },
+    password: { type: String, default: '' },
     role: { type: String, enum: ['rider', 'driver'], default: 'rider' },
     gender: { type: String, enum: ['female', 'male', 'other'], default: 'male' },
     rating: { type: Number, default: 5.0 },

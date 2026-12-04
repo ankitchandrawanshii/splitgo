@@ -1,10 +1,12 @@
 import React from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
-import { Show, RedirectToSignIn } from '@clerk/react';
+import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
+import { Show, HandleSSOCallback } from '@clerk/react';
 import { AuthProvider } from './context/AuthContext';
 import BookRide from './pages/BookRide';
 import RideStatus from './pages/RideStatus';
 import Home from './pages/Home';
+import Login from './pages/Login';
+import Register from './pages/Register';
 
 class GlobalErrorBoundary extends React.Component {
   constructor(props) {
@@ -49,17 +51,32 @@ class GlobalErrorBoundary extends React.Component {
   }
 }
 
+function SSOCallbackPage() {
+  const navigate = useNavigate();
+  return (
+    <HandleSSOCallback
+      navigateToApp={({ decorateUrl }) => {
+        const dest = decorateUrl('/book');
+        if (dest.startsWith('http')) window.location.href = dest;
+        else navigate(dest);
+      }}
+      navigateToSignIn={() => navigate('/login')}
+      navigateToSignUp={() => navigate('/register')}
+    />
+  );
+}
 
 function AppRoutes() {
   return (
     <Routes>
       <Route path="/" element={<Home />} />
+      <Route path="/sso-callback" element={<SSOCallbackPage />} />
       <Route
         path="/login"
         element={
           <>
             <Show when="signed-in"><Navigate to="/book" replace /></Show>
-            <Show when="signed-out"><RedirectToSignIn /></Show>
+            <Show when="signed-out"><Login /></Show>
           </>
         }
       />
@@ -68,7 +85,7 @@ function AppRoutes() {
         element={
           <>
             <Show when="signed-in"><Navigate to="/book" replace /></Show>
-            <Show when="signed-out"><RedirectToSignIn /></Show>
+            <Show when="signed-out"><Register /></Show>
           </>
         }
       />
@@ -77,7 +94,7 @@ function AppRoutes() {
         element={
           <>
             <Show when="signed-in"><BookRide /></Show>
-            <Show when="signed-out"><RedirectToSignIn /></Show>
+            <Show when="signed-out"><Navigate to="/login" replace /></Show>
           </>
         }
       />
