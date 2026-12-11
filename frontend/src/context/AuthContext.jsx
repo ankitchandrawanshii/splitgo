@@ -28,6 +28,14 @@ export function AuthProvider({ children }) {
   const { signOut } = useClerk();
 
   const [user, setUser] = useState(() => readStoredUser());
+  const [clerkTimedOut, setClerkTimedOut] = useState(false);
+
+  // Never block UI indefinitely on slow/unavailable Clerk CDN (max 1.5s)
+  useEffect(() => {
+    if (isLoaded) return;
+    const timer = setTimeout(() => setClerkTimedOut(true), 1500);
+    return () => clearTimeout(timer);
+  }, [isLoaded]);
 
   const syncWithBackend = useCallback(async () => {
     if (!isLoaded) return;
@@ -177,6 +185,7 @@ export function AuthProvider({ children }) {
   };
 
   const isAuthenticated = Boolean(user || isSignedIn);
+  const isAuthLoaded = Boolean(isLoaded || clerkTimedOut);
 
   return (
     <AuthContext.Provider
@@ -185,7 +194,7 @@ export function AuthProvider({ children }) {
         login,
         logout,
         syncWithBackend,
-        isAuthLoaded: isLoaded,
+        isAuthLoaded,
         isAuthenticated,
       }}
     >

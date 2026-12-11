@@ -1,4 +1,4 @@
-const CACHE_NAME = 'splitgo-v2';
+const CACHE_NAME = 'splitgo-v3';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

@@ -73,13 +73,10 @@ function ProtectedRoute({ children }) {
   return children;
 }
 
-// Redirects already-logged-in users straight to /book so reopening /login or /register keeps them logged in
+// Redirects already-logged-in users straight to /book without blocking Login/Register render
 function GuestRoute({ children }) {
-  const { isAuthenticated, isAuthLoaded } = useAuth();
+  const { isAuthenticated } = useAuth();
 
-  if (!isAuthenticated && !isAuthLoaded) {
-    return <AuthLoadingScreen />;
-  }
   if (isAuthenticated) {
     return <Navigate to="/book" replace />;
   }
