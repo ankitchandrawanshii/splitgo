@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useSignIn } from '@clerk/react';
+import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 
 function formatPhoneE164(raw) {
@@ -27,13 +28,15 @@ function getClerkErrorMessage(err) {
 
 export default function Login() {
   const { signIn, fetchStatus } = useSignIn();
-  const { syncWithBackend } = useAuth();
+  const { login, syncWithBackend } = useAuth();
   const navigate = useNavigate();
 
   const [loginMode, setLoginMode] = useState('phone'); // 'phone' | 'email'
   const [useOtpLogin, setUseOtpLogin] = useState(false);
+  const [otpFlow, setOtpFlow] = useState('clerk'); // 'clerk' | 'splitgo_otp'
   const [otpSent, setOtpSent] = useState(false);
   const [otpCode, setOtpCode] = useState('');
+  const [serverOtp, setServerOtp] = useState('');
 
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -44,7 +47,7 @@ export default function Login() {
 
   const isBusy = loading || fetchStatus === 'fetching';
 
-  const finalizeAndRedirect = async () => {
+  const finalizeClerkAndRedirect = async () => {
     const { error: finErr } = await signIn.finalize({
       navigate: ({ decorateUrl }) => {
         const dest = decorateUrl('/book');
@@ -70,45 +73,50 @@ export default function Login() {
     setError('');
     setInfo('');
 
-    if (!signIn) {
-      return setError('Authentication service is still loading. Please try again.');
-    }
-
     const formattedId =
       loginMode === 'phone' ? formatPhoneE164(identifier) : identifier.trim();
 
     setLoading(true);
     try {
-      await signIn.reset();
-      const { error: signInErr } = await signIn.password({
-        identifier: formattedId,
-        password,
-      });
+      // 1. Try Clerk Sign In first if loaded
+      if (signIn) {
+        await signIn.reset();
+        const { error: signInErr } = await signIn.password({
+          identifier: formattedId,
+          password,
+        });
 
-      if (signInErr) {
-        setError(getClerkErrorMessage(signInErr));
-        return;
-      }
-
-      if (signIn.status === 'complete') {
-        await finalizeAndRedirect();
-      } else if (signIn.status === 'needs_second_factor' || signIn.status === 'needs_client_trust') {
-        const { error: codeErr } =
-          loginMode === 'phone'
-            ? await signIn.mfa.sendPhoneCode()
-            : await signIn.mfa.sendEmailCode();
-        if (codeErr) {
-          setError(getClerkErrorMessage(codeErr));
-        } else {
-          setUseOtpLogin(true);
-          setOtpSent(true);
-          setInfo('Security verification required. Enter the 6-digit code sent to you.');
+        if (!signInErr) {
+          if (signIn.status === 'complete') {
+            await finalizeClerkAndRedirect();
+            return;
+          }
+          if (signIn.status === 'needs_second_factor' || signIn.status === 'needs_client_trust') {
+            const { error: codeErr } =
+              loginMode === 'phone'
+                ? await signIn.mfa.sendPhoneCode()
+                : await signIn.mfa.sendEmailCode();
+            if (!codeErr) {
+              setOtpFlow('clerk');
+              setUseOtpLogin(true);
+              setOtpSent(true);
+              setInfo('Security verification required. Enter the 6-digit code sent to you.');
+              return;
+            }
+          }
         }
-      } else {
-        setError(`Sign-in status: ${signIn.status}. Please try Phone OTP or Google.`);
       }
+
+      // 2. Fallback to SplitGo Backend MongoDB Login (keeps persistent 7-day JWT session)
+      const payload =
+        loginMode === 'phone'
+          ? { phone: identifier.trim(), password }
+          : { email: identifier.trim(), password };
+      const { data } = await api.post('/auth/login', payload);
+      login(data);
+      navigate('/book');
     } catch (err) {
-      setError(getClerkErrorMessage(err));
+      setError(err.response?.data?.message || 'Invalid phone/email or password. Please check and try again.');
     } finally {
       setLoading(false);
     }
@@ -119,29 +127,39 @@ export default function Login() {
     setError('');
     setInfo('');
 
-    if (!signIn) return;
     if (!identifier.trim()) return setError('Please enter your mobile number or email.');
 
     setLoading(true);
     try {
-      await signIn.reset();
-      const formattedId =
-        loginMode === 'phone' ? formatPhoneE164(identifier) : identifier.trim();
+      if (signIn) {
+        await signIn.reset();
+        const formattedId =
+          loginMode === 'phone' ? formatPhoneE164(identifier) : identifier.trim();
 
-      const { error: sendErr } =
-        loginMode === 'phone'
-          ? await signIn.phoneCode.sendCode({ phoneNumber: formattedId })
-          : await signIn.emailCode.sendCode({ emailAddress: formattedId });
+        const { error: sendErr } =
+          loginMode === 'phone'
+            ? await signIn.phoneCode.sendCode({ phoneNumber: formattedId })
+            : await signIn.emailCode.sendCode({ emailAddress: formattedId });
 
-      if (sendErr) {
-        setError(getClerkErrorMessage(sendErr));
-        return;
+        if (!sendErr) {
+          setOtpFlow('clerk');
+          setOtpSent(true);
+          setInfo(`6-digit OTP sent to ${formattedId}.`);
+          return;
+        }
       }
 
+      // Fallback to SplitGo OTP dispatch
+      const { data } = await api.post('/auth/send-otp', {
+        identifier: identifier.trim(),
+        type: loginMode === 'phone' ? 'mobile' : 'email',
+      });
+      if (data?.otp) setServerOtp(String(data.otp));
+      setOtpFlow('splitgo_otp');
       setOtpSent(true);
-      setInfo(`6-digit OTP sent to ${formattedId}.`);
+      setInfo(`6-digit OTP sent to ${identifier.trim()}.`);
     } catch (err) {
-      setError(getClerkErrorMessage(err));
+      setError(err.response?.data?.message || getClerkErrorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -154,6 +172,28 @@ export default function Login() {
 
     setLoading(true);
     try {
+      if (otpFlow === 'splitgo_otp') {
+        await api.post('/auth/verify-otp', {
+          identifier: identifier.trim(),
+          otp: otpCode.trim(),
+          type: loginMode === 'phone' ? 'mobile' : 'email',
+        });
+        const payload =
+          loginMode === 'phone'
+            ? { phone: identifier.trim(), password: password || 'otp_verified' }
+            : { email: identifier.trim(), password: password || 'otp_verified' };
+        try {
+          const { data } = await api.post('/auth/login', payload);
+          login(data);
+        } catch (loginErr) {
+          setError('Phone verified, please sign in with your password.');
+          setUseOtpLogin(false);
+          return;
+        }
+        navigate('/book');
+        return;
+      }
+
       let verifyErr = null;
       if (signIn.status === 'needs_second_factor' || signIn.status === 'needs_client_trust') {
         const res =
@@ -175,12 +215,12 @@ export default function Login() {
       }
 
       if (signIn.status === 'complete') {
-        await finalizeAndRedirect();
+        await finalizeClerkAndRedirect();
       } else {
         setError('Verification incomplete. Please try again.');
       }
     } catch (err) {
-      setError(getClerkErrorMessage(err));
+      setError(err.response?.data?.message || getClerkErrorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -232,6 +272,7 @@ export default function Login() {
                 setLoginMode('phone');
                 setIdentifier('');
                 setOtpSent(false);
+                setServerOtp('');
                 setError('');
               }}
               className={`flex-1 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center space-x-1.5 ${
@@ -250,6 +291,7 @@ export default function Login() {
                 setLoginMode('email');
                 setIdentifier('');
                 setOtpSent(false);
+                setServerOtp('');
                 setError('');
               }}
               className={`flex-1 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center space-x-1.5 ${
@@ -266,6 +308,24 @@ export default function Login() {
           {info && (
             <div className="bg-cyan-500/10 border border-cyan-500/20 text-cyan-300 p-3 rounded-xl text-xs">
               {info}
+            </div>
+          )}
+
+          {serverOtp && (
+            <div className="bg-gradient-to-r from-cyan-500/20 via-teal-500/10 to-transparent border border-cyan-400/40 rounded-2xl p-3 flex items-center justify-between">
+              <div className="text-left">
+                <h5 className="text-[11px] font-bold text-cyan-300">OTP Received</h5>
+                <p className="text-[10px] text-slate-300">
+                  Code: <strong className="text-emerald-400 font-mono text-xs">{serverOtp}</strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOtpCode(serverOtp)}
+                className="bg-cyan-500 text-slate-950 font-black px-3 py-1 rounded-xl text-[10px]"
+              >
+                Auto-Fill
+              </button>
             </div>
           )}
 

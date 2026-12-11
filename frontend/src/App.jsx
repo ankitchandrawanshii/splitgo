@@ -1,7 +1,7 @@
 import React from 'react';
 import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
-import { Show, HandleSSOCallback } from '@clerk/react';
-import { AuthProvider } from './context/AuthContext';
+import { HandleSSOCallback } from '@clerk/react';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import BookRide from './pages/BookRide';
 import RideStatus from './pages/RideStatus';
 import Home from './pages/Home';
@@ -51,6 +51,41 @@ class GlobalErrorBoundary extends React.Component {
   }
 }
 
+function AuthLoadingScreen() {
+  return (
+    <div className="min-h-screen bg-[#070a13] flex flex-col items-center justify-center text-slate-300 space-y-3">
+      <div className="w-10 h-10 rounded-full border-2 border-emerald-500 border-t-transparent animate-spin" />
+      <p className="text-xs font-semibold tracking-wider uppercase text-emerald-400">Restoring SplitGo Session...</p>
+    </div>
+  );
+}
+
+// Requires logged-in user (Clerk OR persistent JWT session)
+function ProtectedRoute({ children }) {
+  const { isAuthenticated, isAuthLoaded } = useAuth();
+
+  if (!isAuthenticated && !isAuthLoaded) {
+    return <AuthLoadingScreen />;
+  }
+  if (!isAuthenticated) {
+    return <Navigate to="/login" replace />;
+  }
+  return children;
+}
+
+// Redirects already-logged-in users straight to /book so reopening /login or /register keeps them logged in
+function GuestRoute({ children }) {
+  const { isAuthenticated, isAuthLoaded } = useAuth();
+
+  if (!isAuthenticated && !isAuthLoaded) {
+    return <AuthLoadingScreen />;
+  }
+  if (isAuthenticated) {
+    return <Navigate to="/book" replace />;
+  }
+  return children;
+}
+
 function SSOCallbackPage() {
   const navigate = useNavigate();
   return (
@@ -74,31 +109,35 @@ function AppRoutes() {
       <Route
         path="/login"
         element={
-          <>
-            <Show when="signed-in"><Navigate to="/book" replace /></Show>
-            <Show when="signed-out"><Login /></Show>
-          </>
+          <GuestRoute>
+            <Login />
+          </GuestRoute>
         }
       />
       <Route
         path="/register"
         element={
-          <>
-            <Show when="signed-in"><Navigate to="/book" replace /></Show>
-            <Show when="signed-out"><Register /></Show>
-          </>
+          <GuestRoute>
+            <Register />
+          </GuestRoute>
         }
       />
       <Route
         path="/book"
         element={
-          <>
-            <Show when="signed-in"><BookRide /></Show>
-            <Show when="signed-out"><Navigate to="/login" replace /></Show>
-          </>
+          <ProtectedRoute>
+            <BookRide />
+          </ProtectedRoute>
         }
       />
-      <Route path="/ride/:id" element={<RideStatus />} />
+      <Route
+        path="/ride/:id"
+        element={
+          <ProtectedRoute>
+            <RideStatus />
+          </ProtectedRoute>
+        }
+      />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

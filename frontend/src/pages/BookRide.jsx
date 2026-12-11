@@ -80,22 +80,35 @@ export default function BookRide() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
 
+  const draftKey = `splitgo_user_data_${user?._id || user?.phone || 'active'}`;
+
+  const readSavedDraft = () => {
+    try {
+      const raw = localStorage.getItem(draftKey);
+      return raw ? JSON.parse(raw) : {};
+    } catch (e) {
+      return {};
+    }
+  };
+
+  const savedDraft = readSavedDraft();
+
   // Navigation states
-  const [activeTab, setActiveTab] = useState('home'); // 'home' | 'my-rides' | 'alerts' | 'profile'
-  const [bookingMode, setBookingMode] = useState(null); // null | 'passenger' | 'rider'
+  const [activeTab, setActiveTab] = useState(savedDraft.activeTab || 'home'); // 'home' | 'my-rides' | 'alerts' | 'profile'
+  const [bookingMode, setBookingMode] = useState(savedDraft.bookingMode ?? null); // null | 'passenger' | 'rider'
 
   // Booking states
-  const [pickup, setPickup] = useState({ address: '', lat: '', lng: '' });
-  const [drop, setDrop] = useState({ address: '', lat: '', lng: '' });
-  const [rideType, setRideType] = useState('bike'); // 'bike' | 'car'
+  const [pickup, setPickup] = useState(savedDraft.pickup || { address: '', lat: '', lng: '' });
+  const [drop, setDrop] = useState(savedDraft.drop || { address: '', lat: '', lng: '' });
+  const [rideType, setRideType] = useState(savedDraft.rideType || 'bike'); // 'bike' | 'car'
   const [activeMode, setActiveMode] = useState('pickup');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
   // New Features States
-  const [genderPreference, setGenderPreference] = useState('any'); // 'any' | 'female_only'
-  const [isScheduled, setIsScheduled] = useState(false);
-  const [scheduledAt, setScheduledAt] = useState('');
+  const [genderPreference, setGenderPreference] = useState(savedDraft.genderPreference || 'any'); // 'any' | 'female_only'
+  const [isScheduled, setIsScheduled] = useState(savedDraft.isScheduled || false);
+  const [scheduledAt, setScheduledAt] = useState(savedDraft.scheduledAt || '');
   const [promoInput, setPromoInput] = useState('');
   const [promoApplied, setPromoApplied] = useState(null);
   const [promoLoading, setPromoLoading] = useState(false);
@@ -134,24 +147,86 @@ export default function BookRide() {
   const [deferredPrompt, setDeferredPrompt] = useState(null);
   const [showPwaBanner, setShowPwaBanner] = useState(true);
 
-  const [vehicleDetails, setVehicleDetails] = useState({ model: '', number: '' });
+  const [vehicleDetails, setVehicleDetails] = useState(savedDraft.vehicleDetails || { model: '', number: '' });
   const [showGarageModal, setShowGarageModal] = useState(false);
-  const [vehicleType, setVehicleType] = useState('scooty'); // 'scooty' | 'bike'
-  const [vehicleNickname, setVehicleNickname] = useState('');
-  const [vehicleBrand, setVehicleBrand] = useState('');
-  const [vehicleModelInput, setVehicleModelInput] = useState('');
-  const [vehicleMileage, setVehicleMileage] = useState('45');
-  const [vehicleNumberInput, setVehicleNumberInput] = useState('');
+  const [vehicleType, setVehicleType] = useState(savedDraft.vehicleType || 'scooty'); // 'scooty' | 'bike'
+  const [vehicleNickname, setVehicleNickname] = useState(savedDraft.vehicleNickname || '');
+  const [vehicleBrand, setVehicleBrand] = useState(savedDraft.vehicleBrand || '');
+  const [vehicleModelInput, setVehicleModelInput] = useState(savedDraft.vehicleModelInput || '');
+  const [vehicleMileage, setVehicleMileage] = useState(savedDraft.vehicleMileage || '45');
+  const [vehicleNumberInput, setVehicleNumberInput] = useState(savedDraft.vehicleNumberInput || '');
   const [garageSaving, setGarageSaving] = useState(false);
 
   // Support Ticket Form States
-  const [supportName, setSupportName] = useState(user?.name || '');
-  const [supportEmail, setSupportEmail] = useState(user?.email || '');
-  const [supportPhone, setSupportPhone] = useState(user?.phone || '');
-  const [supportSubject, setSupportSubject] = useState('');
-  const [supportMessage, setSupportMessage] = useState('');
+  const [supportName, setSupportName] = useState(savedDraft.supportName || user?.name || '');
+  const [supportEmail, setSupportEmail] = useState(savedDraft.supportEmail || user?.email || '');
+  const [supportPhone, setSupportPhone] = useState(savedDraft.supportPhone || user?.phone || '');
+  const [supportSubject, setSupportSubject] = useState(savedDraft.supportSubject || '');
+  const [supportMessage, setSupportMessage] = useState(savedDraft.supportMessage || '');
   const [supportSubmitted, setSupportSubmitted] = useState(false);
   const [supportLoading, setSupportLoading] = useState(false);
+
+  // Auto-fill user contact details once user finishes loading from Clerk/MongoDB
+  useEffect(() => {
+    if (user) {
+      if (!supportName && user.name) setSupportName(user.name);
+      if (!supportEmail && user.email) setSupportEmail(user.email);
+      if (!supportPhone && user.phone) setSupportPhone(user.phone);
+    }
+  }, [user]);
+
+  // Persist user's filled form & workspace state across page reloads / reopened tabs
+  useEffect(() => {
+    try {
+      const dataToPersist = {
+        activeTab,
+        bookingMode,
+        pickup,
+        drop,
+        rideType,
+        genderPreference,
+        isScheduled,
+        scheduledAt,
+        vehicleDetails,
+        vehicleType,
+        vehicleNickname,
+        vehicleBrand,
+        vehicleModelInput,
+        vehicleMileage,
+        vehicleNumberInput,
+        supportName,
+        supportEmail,
+        supportPhone,
+        supportSubject,
+        supportMessage,
+      };
+      localStorage.setItem(draftKey, JSON.stringify(dataToPersist));
+    } catch (e) {
+      // Ignore storage quota errors
+    }
+  }, [
+    draftKey,
+    activeTab,
+    bookingMode,
+    pickup,
+    drop,
+    rideType,
+    genderPreference,
+    isScheduled,
+    scheduledAt,
+    vehicleDetails,
+    vehicleType,
+    vehicleNickname,
+    vehicleBrand,
+    vehicleModelInput,
+    vehicleMileage,
+    vehicleNumberInput,
+    supportName,
+    supportEmail,
+    supportPhone,
+    supportSubject,
+    supportMessage,
+  ]);
 
   // Change Password Modal States
   const [showChangePasswordModal, setShowChangePasswordModal] = useState(false);

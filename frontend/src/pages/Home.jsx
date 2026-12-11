@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Show, UserButton } from '@clerk/react';
+import { useAuth } from '../context/AuthContext';
 
 export default function Home() {
+  const { user, logout, isAuthenticated } = useAuth();
   const [openFaq, setOpenFaq] = useState(null);
 
   // Toggle FAQ accordion item
@@ -81,17 +83,29 @@ export default function Home() {
 
         {/* Action Button Right */}
         <div className="flex items-center gap-3">
-          <Show when="signed-in">
-            <Link
-              to="/book"
-              className="bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold px-5 py-2.5 rounded-xl text-xs transition-colors flex items-center space-x-1.5 shadow-lg shadow-emerald-500/10"
-            >
-              <span>Launch App</span>
-              <span className="text-sm font-bold">→</span>
-            </Link>
-            <UserButton afterSignOutUrl="/" />
-          </Show>
-          <Show when="signed-out">
+          {isAuthenticated ? (
+            <>
+              <Link
+                to="/book"
+                className="bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold px-5 py-2.5 rounded-xl text-xs transition-colors flex items-center space-x-1.5 shadow-lg shadow-emerald-500/10"
+              >
+                <span>Launch App</span>
+                <span className="text-sm font-bold">→</span>
+              </Link>
+              <Show when="signed-in">
+                <UserButton afterSignOutUrl="/" />
+              </Show>
+              <Show when="signed-out">
+                <button
+                  onClick={logout}
+                  title={`Signed in as ${user?.name || user?.phone || 'Rider'}`}
+                  className="bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 font-semibold px-3 py-2 rounded-xl text-xs transition"
+                >
+                  Sign Out
+                </button>
+              </Show>
+            </>
+          ) : (
             <Link
               to="/login"
               className="bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold px-5 py-2.5 rounded-xl text-xs transition-colors flex items-center space-x-1.5 shadow-lg shadow-emerald-500/10"
@@ -99,7 +113,7 @@ export default function Home() {
               <span>Sign In</span>
               <span className="text-sm font-bold">→</span>
             </Link>
-          </Show>
+          )}
         </div>
       </header>
 
@@ -147,28 +161,29 @@ export default function Home() {
           </p>
 
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4 w-full max-w-sm pt-6">
-            <Show when="signed-in">
+            {isAuthenticated ? (
               <Link
                 to="/book"
                 className="w-full bg-gradient-to-r from-emerald-500 to-sky-600 hover:from-emerald-600 hover:to-sky-700 text-slate-950 font-bold px-8 py-4 rounded-2xl shadow-xl shadow-emerald-500/15 active:scale-[0.99] transition-all text-sm"
               >
                 Go to Booking Dashboard ⚡
               </Link>
-            </Show>
-            <Show when="signed-out">
-              <Link
-                to="/login"
-                className="w-full sm:flex-1 bg-gradient-to-r from-emerald-500 to-sky-600 hover:from-emerald-600 hover:to-sky-700 text-slate-950 font-bold px-6 py-4 rounded-2xl shadow-xl shadow-emerald-500/15 active:scale-[0.99] transition-all text-sm"
-              >
-                Start Commuting
-              </Link>
-              <Link
-                to="/register"
-                className="w-full sm:flex-1 bg-slate-950/40 hover:bg-slate-850 border border-slate-800 text-slate-350 font-semibold px-6 py-4 rounded-2xl text-xs transition"
-              >
-                Create Ride Account
-              </Link>
-            </Show>
+            ) : (
+              <>
+                <Link
+                  to="/login"
+                  className="w-full sm:flex-1 bg-gradient-to-r from-emerald-500 to-sky-600 hover:from-emerald-600 hover:to-sky-700 text-slate-950 font-bold px-6 py-4 rounded-2xl shadow-xl shadow-emerald-500/15 active:scale-[0.99] transition-all text-sm"
+                >
+                  Start Commuting
+                </Link>
+                <Link
+                  to="/register"
+                  className="w-full sm:flex-1 bg-slate-950/40 hover:bg-slate-850 border border-slate-800 text-slate-350 font-semibold px-6 py-4 rounded-2xl text-xs transition"
+                >
+                  Create Ride Account
+                </Link>
+              </>
+            )}
           </div>
         </div>
       </section>

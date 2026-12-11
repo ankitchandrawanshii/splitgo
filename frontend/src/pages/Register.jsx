@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useSignUp } from '@clerk/react';
+import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 
 function formatPhoneE164(raw) {
@@ -27,11 +28,12 @@ function getClerkErrorMessage(err) {
 
 export default function Register() {
   const { signUp, fetchStatus } = useSignUp();
-  const { syncWithBackend } = useAuth();
+  const { login, syncWithBackend } = useAuth();
   const navigate = useNavigate();
 
-  // Wizard step: 1 = Registration Form, 2 = Clerk OTP Verification
+  // Wizard step: 1 = Registration Form, 2 = OTP Verification
   const [step, setStep] = useState(1);
+  const [authFlow, setAuthFlow] = useState('clerk'); // 'clerk' | 'splitgo_otp'
   const [verifyChannel, setVerifyChannel] = useState('phone'); // 'phone' | 'email'
 
   // Required SplitGo Registration Fields
@@ -45,6 +47,7 @@ export default function Register() {
 
   // OTP state
   const [otpCode, setOtpCode] = useState('');
+  const [serverOtp, setServerOtp] = useState('');
 
   // UI feedback
   const [error, setError] = useState('');
@@ -53,7 +56,7 @@ export default function Register() {
 
   const isBusy = loading || fetchStatus === 'fetching';
 
-  const finalizeAndRedirect = async () => {
+  const finalizeClerkAndRedirect = async () => {
     const { error: finErr } = await signUp.finalize({
       navigate: ({ decorateUrl }) => {
         const dest = decorateUrl('/book');
@@ -74,20 +77,41 @@ export default function Register() {
     navigate('/book');
   };
 
-  const triggerNextVerificationStep = async () => {
+  const startSplitGoPhoneOtpFallback = async (reasonMsg) => {
+    setAuthFlow('splitgo_otp');
+    setVerifyChannel('phone');
+    setOtpCode('');
+    setStep(2);
+    try {
+      const { data } = await api.post('/auth/send-otp', {
+        identifier: phone.trim(),
+        type: 'mobile',
+      });
+      if (data?.otp) setServerOtp(String(data.otp));
+      setSuccess(
+        `${reasonMsg ? reasonMsg + ' ' : ''}Verification OTP sent to ${formatPhoneE164(phone)}.`
+      );
+    } catch (err) {
+      setError(err.response?.data?.message || 'Could not send phone OTP. Please make sure the backend server is running.');
+    }
+  };
+
+  const triggerNextClerkVerificationStep = async () => {
     const unverified = signUp?.unverifiedFields || [];
 
     if (signUp?.status === 'complete') {
-      await finalizeAndRedirect();
+      await finalizeClerkAndRedirect();
       return;
     }
 
     if (unverified.includes('phone_number')) {
       const { error: smsErr } = await signUp.verifications.sendPhoneCode();
       if (smsErr) {
-        setError(getClerkErrorMessage(smsErr));
+        // If Clerk SMS is not enabled for this country/plan, seamlessly switch to SplitGo Phone OTP
+        await startSplitGoPhoneOtpFallback('Using SplitGo Phone OTP verification:');
         return;
       }
+      setAuthFlow('clerk');
       setVerifyChannel('phone');
       setOtpCode('');
       setStep(2);
@@ -101,6 +125,7 @@ export default function Register() {
         setError(getClerkErrorMessage(mailErr));
         return;
       }
+      setAuthFlow('clerk');
       setVerifyChannel('email');
       setOtpCode('');
       setStep(2);
@@ -109,19 +134,15 @@ export default function Register() {
     }
 
     if (signUp?.missingFields?.length > 0) {
-      setError(`Missing required Clerk fields: ${signUp.missingFields.join(', ')}.`);
+      await startSplitGoPhoneOtpFallback('Completing via SplitGo Phone verification:');
     }
   };
 
-  // Step 1: Register with Clerk using Phone Number + Name + Gender (+ optional Email)
+  // Step 1: Register using Phone Number + Name + Gender (+ optional Email)
   const handleRegisterSubmit = async (e) => {
     e.preventDefault();
     setError('');
     setSuccess('');
-
-    if (!signUp) {
-      return setError('Authentication service is still loading. Please wait a second.');
-    }
 
     const cleanName = name.trim();
     const e164Phone = formatPhoneE164(phone);
@@ -129,7 +150,7 @@ export default function Register() {
 
     if (!cleanName) return setError('Please enter your full name.');
     if (digitsCount < 10) return setError('Please enter a valid 10-digit mobile number.');
-    if (password.length < 8) return setError('Password must be at least 8 characters.');
+    if (password.length < 6) return setError('Password must be at least 6 characters.');
     if (!agreedTerms) return setError('Please agree to the Terms & Conditions.');
 
     const nameParts = cleanName.split(/\s+/);
@@ -138,48 +159,53 @@ export default function Register() {
 
     setLoading(true);
     try {
-      await signUp.reset();
+      if (signUp) {
+        await signUp.reset();
 
-      const payload = {
-        phoneNumber: e164Phone,
-        password,
-        firstName,
-        ...(lastName ? { lastName } : {}),
-        legalAccepted: true,
-        unsafeMetadata: {
-          gender,
-          phone: e164Phone,
-          fullName: cleanName,
-        },
-      };
+        const payload = {
+          phoneNumber: e164Phone,
+          password,
+          firstName,
+          ...(lastName ? { lastName } : {}),
+          legalAccepted: true,
+          unsafeMetadata: {
+            gender,
+            phone: e164Phone,
+            fullName: cleanName,
+          },
+        };
 
-      if (email.trim()) {
-        payload.emailAddress = email.trim();
-      }
-
-      const { error: signUpErr } = await signUp.password(payload);
-
-      if (signUpErr) {
-        const msg = getClerkErrorMessage(signUpErr);
-        if (msg.toLowerCase().includes('email') && !email.trim()) {
-          setError(
-            `${msg} — Tip: In Clerk Dashboard → User & authentication → Email, phone, username, turn OFF "Require email address" for phone-only signup (or enter an email above).`
-          );
-        } else {
-          setError(msg);
+        if (email.trim()) {
+          payload.emailAddress = email.trim();
         }
+
+        const { error: signUpErr } = await signUp.password(payload);
+
+        if (!signUpErr) {
+          await triggerNextClerkVerificationStep();
+          return;
+        }
+
+        const msg = getClerkErrorMessage(signUpErr);
+        const lower = msg.toLowerCase();
+        // If account already exists in Clerk, report directly; otherwise if Clerk config rejects phone-only / password policy / SMS region, continue with SplitGo Phone OTP
+        if (lower.includes('taken') || lower.includes('already exists')) {
+          setError(msg);
+          return;
+        }
+        await startSplitGoPhoneOtpFallback('Using SplitGo Phone OTP verification:');
         return;
       }
 
-      await triggerNextVerificationStep();
+      await startSplitGoPhoneOtpFallback('');
     } catch (err) {
-      setError(getClerkErrorMessage(err));
+      await startSplitGoPhoneOtpFallback('Using SplitGo Phone OTP verification:');
     } finally {
       setLoading(false);
     }
   };
 
-  // Step 2: Verify OTP Code via Clerk
+  // Step 2: Verify OTP Code (Clerk or SplitGo Phone OTP)
   const handleVerifyOtp = async (e) => {
     e.preventDefault();
     setError('');
@@ -190,6 +216,29 @@ export default function Register() {
 
     setLoading(true);
     try {
+      if (authFlow === 'splitgo_otp') {
+        await api.post('/auth/verify-otp', {
+          identifier: phone.trim(),
+          otp: code,
+          type: 'mobile',
+        });
+
+        const { data } = await api.post('/auth/register', {
+          name: name.trim(),
+          gender,
+          phone: phone.trim(),
+          email: email.trim(),
+          password,
+          role: 'rider',
+          isPhoneVerified: true,
+          isEmailVerified: Boolean(email.trim()),
+        });
+
+        login(data);
+        navigate('/book');
+        return;
+      }
+
       const { error: verifyErr } =
         verifyChannel === 'phone'
           ? await signUp.verifications.verifyPhoneCode({ code })
@@ -200,9 +249,9 @@ export default function Register() {
         return;
       }
 
-      await triggerNextVerificationStep();
+      await triggerNextClerkVerificationStep();
     } catch (err) {
-      setError(getClerkErrorMessage(err));
+      setError(err.response?.data?.message || getClerkErrorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -213,6 +262,16 @@ export default function Register() {
     setSuccess('');
     setLoading(true);
     try {
+      if (authFlow === 'splitgo_otp') {
+        const { data } = await api.post('/auth/send-otp', {
+          identifier: phone.trim(),
+          type: 'mobile',
+        });
+        if (data?.otp) setServerOtp(String(data.otp));
+        setSuccess(`New OTP sent to ${formatPhoneE164(phone)}.`);
+        return;
+      }
+
       const { error: resendErr } =
         verifyChannel === 'phone'
           ? await signUp.verifications.sendPhoneCode()
@@ -228,7 +287,7 @@ export default function Register() {
         );
       }
     } catch (err) {
-      setError(getClerkErrorMessage(err));
+      setError(err.response?.data?.message || getClerkErrorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -393,7 +452,7 @@ export default function Register() {
                   </span>
                   <input
                     type={showPassword ? 'text' : 'password'}
-                    placeholder="Create strong password"
+                    placeholder="Minimum 6 characters"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     className="w-full bg-[#070b16] border border-slate-800 focus:border-cyan-400 text-slate-100 text-xs rounded-xl pl-10 pr-10 py-2.5 focus:outline-none transition-all placeholder:text-slate-600"
@@ -452,7 +511,7 @@ export default function Register() {
             </form>
           )}
 
-          {/* STEP 2: Clerk OTP Verification */}
+          {/* STEP 2: OTP Verification */}
           {step === 2 && (
             <div className="space-y-4 pt-1">
               <p className="text-xs text-slate-300">
@@ -466,6 +525,27 @@ export default function Register() {
                   </>
                 )}
               </p>
+
+              {serverOtp && (
+                <div className="bg-gradient-to-r from-cyan-500/20 via-teal-500/10 to-transparent border border-cyan-400/40 rounded-2xl p-3.5 flex items-center justify-between shadow-lg">
+                  <div className="flex items-center space-x-2.5">
+                    <span className="text-xl">📲</span>
+                    <div className="text-left">
+                      <h5 className="text-[11px] font-bold text-cyan-300">Mobile SMS Received</h5>
+                      <p className="text-[10px] text-slate-300">
+                        OTP Code: <strong className="text-emerald-400 font-mono text-xs">{serverOtp}</strong>
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setOtpCode(serverOtp)}
+                    className="bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black px-3 py-1.5 rounded-xl text-[10px] transition shadow-md shrink-0 active:scale-95"
+                  >
+                    Auto-Fill ✨
+                  </button>
+                </div>
+              )}
 
               <form onSubmit={handleVerifyOtp} className="space-y-3">
                 <div className="space-y-1">
@@ -513,7 +593,7 @@ export default function Register() {
 
         {/* Footer info */}
         <div className="text-center text-[11px] text-slate-500 pb-1">
-          Secured by Clerk Authentication & SplitGo.
+          Persistent login session — stays signed in across reloads.
         </div>
       </div>
     </div>
