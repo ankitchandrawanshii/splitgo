@@ -1,11 +1,34 @@
+const mongoose = require('mongoose');
 const { clerkMiddleware, clerkClient, getAuth } = require('@clerk/express');
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const fallbackUsers = require('../utils/fallbackUsers');
 
 const JWT_SECRET = process.env.JWT_SECRET || 'splitgo_super_secret_jwt_key_2026_safe_fallback';
 
-// Clerk middleware to attach auth to every request
-const clerkAuth = clerkMiddleware();
+const isDbConnected = () => mongoose.connection.readyState === 1;
+
+// Safe Clerk middleware — never crashes public routes with 500 if Clerk keys are missing
+const publishableKey = process.env.CLERK_PUBLISHABLE_KEY || process.env.VITE_CLERK_PUBLISHABLE_KEY;
+const secretKey = process.env.CLERK_SECRET_KEY;
+
+const rawClerkMiddleware =
+  publishableKey && secretKey ? clerkMiddleware({ publishableKey, secretKey }) : null;
+
+function clerkAuth(req, res, next) {
+  if (!rawClerkMiddleware) return next();
+  try {
+    return rawClerkMiddleware(req, res, (err) => {
+      if (err) {
+        console.warn('Clerk middleware notice:', err.message);
+      }
+      next();
+    });
+  } catch (err) {
+    console.warn('Clerk middleware caught:', err.message);
+    return next();
+  }
+}
 
 const normalizePhone = (p) => {
   if (!p) return '';
@@ -13,17 +36,22 @@ const normalizePhone = (p) => {
   return digitsOnly.length >= 10 ? digitsOnly.slice(-10) : String(p).trim();
 };
 
-// Find or create MongoDB user for a Clerk userId
-async function resolveMongoUserFromClerk(clerkUserId) {
-  let mongoUser = await User.findOne({ clerkId: clerkUserId });
-  if (mongoUser) return mongoUser;
-
+// Find or create MongoDB / fallback user for a Clerk userId
+async function resolveUserFromClerk(clerkUserId) {
   let name = 'SplitGo Rider';
   let email = '';
   let phone = '';
   let gender = 'male';
   let isPhoneVerified = false;
   let isEmailVerified = false;
+
+  if (!isDbConnected()) {
+    const existingLocal = fallbackUsers.findUser({ clerkId: clerkUserId });
+    if (existingLocal) return existingLocal;
+  } else {
+    const existingMongo = await User.findOne({ clerkId: clerkUserId });
+    if (existingMongo) return existingMongo;
+  }
 
   try {
     const cu = await clerkClient.users.getUser(clerkUserId);
@@ -43,7 +71,18 @@ async function resolveMongoUserFromClerk(clerkUserId) {
     console.warn('Clerk getUser lookup warning:', err.message);
   }
 
-  // Link to existing legacy user by phone or email if already registered
+  if (!isDbConnected()) {
+    return fallbackUsers.upsertUser({
+      clerkId: clerkUserId,
+      name,
+      email,
+      phone,
+      gender,
+      isPhoneVerified,
+      isEmailVerified,
+    });
+  }
+
   const orQueries = [];
   if (phone) {
     orQueries.push({ phone }, { phone: `+91${phone}` }, { phone: `+91 ${phone}` });
@@ -53,15 +92,15 @@ async function resolveMongoUserFromClerk(clerkUserId) {
   }
 
   if (orQueries.length > 0) {
-    mongoUser = await User.findOne({ $or: orQueries });
-    if (mongoUser) {
-      mongoUser.clerkId = clerkUserId;
-      if (name && name !== 'SplitGo Rider') mongoUser.name = name;
-      if (gender) mongoUser.gender = gender;
-      if (phone && !mongoUser.phone) mongoUser.phone = phone;
-      if (email && !mongoUser.email) mongoUser.email = email;
-      await mongoUser.save();
-      return mongoUser;
+    const existingByContact = await User.findOne({ $or: orQueries });
+    if (existingByContact) {
+      existingByContact.clerkId = clerkUserId;
+      if (name && name !== 'SplitGo Rider') existingByContact.name = name;
+      if (gender) existingByContact.gender = gender;
+      if (phone && !existingByContact.phone) existingByContact.phone = phone;
+      if (email && !existingByContact.email) existingByContact.email = email;
+      await existingByContact.save();
+      return existingByContact;
     }
   }
 
@@ -77,22 +116,27 @@ async function resolveMongoUserFromClerk(clerkUserId) {
     newUserData.phone = phone;
   }
 
-  mongoUser = await User.create(newUserData);
-  return mongoUser;
+  return User.create(newUserData);
 }
 
-// Protect route — must be signed in via Clerk (or valid JWT fallback)
+// Protect route — must be signed in via Clerk OR valid SplitGo JWT
 async function protect(req, res, next) {
   try {
-    const auth = getAuth(req);
-    if (auth && auth.userId) {
-      const mongoUser = await resolveMongoUserFromClerk(auth.userId);
-      req.user = { id: mongoUser._id, clerkId: auth.userId };
-      req.mongoUser = mongoUser;
+    let clerkAuthObj = null;
+    try {
+      clerkAuthObj = getAuth(req);
+    } catch (e) {
+      clerkAuthObj = null;
+    }
+
+    if (clerkAuthObj && clerkAuthObj.userId) {
+      const resolvedUser = await resolveUserFromClerk(clerkAuthObj.userId);
+      req.user = { id: resolvedUser._id, clerkId: clerkAuthObj.userId };
+      req.mongoUser = resolvedUser;
       return next();
     }
 
-    // Legacy JWT fallback
+    // SplitGo JWT verification
     const authHeader = req.headers.authorization;
     if (authHeader && authHeader.startsWith('Bearer ')) {
       try {
@@ -100,6 +144,9 @@ async function protect(req, res, next) {
         const decoded = jwt.verify(token, JWT_SECRET);
         if (decoded?.id) {
           req.user = { id: decoded.id };
+          if (!isDbConnected()) {
+            req.mongoUser = fallbackUsers.findUser({ id: decoded.id });
+          }
           return next();
         }
       } catch (jwtErr) {
