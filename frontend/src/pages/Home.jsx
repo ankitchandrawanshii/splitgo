@@ -16,8 +16,7 @@ export default function Home() {
   const faqs = [
     {
       q: 'What is splitgo.in and how does it work?',
-      a: 'splitgo.in is a peer-to-peer (P2P) ride pooling platform designed to connect vehicle owners and passengers traveling along the same routes. By sharing rides, commuters can split travel expenses, bypass traffic, and build a trusted commuting community.',
-      b: 'no i dont have any idea.',
+      a: 'splitgo.in is a peer-to-peer (P2P) ride pooling platform designed to connect vehicle owners and passengers traveling along the same routes. By sharing rides, commuters can split travel expenses, bypass traffic, and build a trusted commuting community b -- no i dont have any idea.',
     },
     {
       q: 'Is ride-sharing on splitgo.in safe?',
