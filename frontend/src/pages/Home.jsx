@@ -27,7 +27,7 @@ export default function Home() {
     },
     {
       q: 'How are the ride fares calculated?',
-      //a: 'Fares are calculated dynamically based on distance and pooling vehicle type. Bike Pools carry a base of ₹15 + ₹10/km, while Car Pools carry a base of ₹30 + ₹18/km. When matched, the system splits costs so co-riders save up to 50% on fuel.',
+      a: 'Fares are calculated dynamically based on distance and pooling vehicle type. Bike Pools carry a base of ₹15 + ₹10/km, while Car Pools carry a base of ₹30 + ₹18/km. When matched, the system splits costs so co-riders save up to 50% on fuel.',
       a: 'no i dont have any idea.',
 
     },
