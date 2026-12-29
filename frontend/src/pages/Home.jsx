@@ -34,7 +34,7 @@ export default function Home() {
     {
       q: 'How do payments and withdrawals work?',
       //a: 'SplitGo calculates cost sharing and splits the fare automatically. Commuters split the petrol cost directly between themselves peer-to-peer, helping offset daily travel expenses safely and budget-friendly.',
-      a: 'no i dont have any idea.',
+      a: 'no i dont have any idea hi i am deva.',
       
     },
   ];
