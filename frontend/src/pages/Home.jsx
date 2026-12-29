@@ -16,12 +16,12 @@ export default function Home() {
   const faqs = [
     {
       q: 'What is splitgo.in and how does it work?',
-      //a: 'splitgo.in is a peer-to-peer (P2P) ride pooling platform designed to connect vehicle owners and passengers traveling along the same routes. By sharing rides, commuters can split travel expenses, bypass traffic, and build a trusted commuting community.',
+      a: 'splitgo.in is a peer-to-peer (P2P) ride pooling platform designed to connect vehicle owners and passengers traveling along the same routes. By sharing rides, commuters can split travel expenses, bypass traffic, and build a trusted commuting community.',
       a: 'no i dont have any idea.',
     },
     {
       q: 'Is ride-sharing on splitgo.in safe?',
-      //a: 'Yes! Safety is our primary concern. SplitGo enforces double OTP verification (both mobile number and email address are verified via secure 6-digit codes) before any user is registered. This creates a fully accountable, trusted community of co-riders.',
+      a: 'Yes! Safety is our primary concern. SplitGo enforces double OTP verification (both mobile number and email address are verified via secure 6-digit codes) before any user is registered. This creates a fully accountable, trusted community of co-riders.',
       a: 'no i dont have any idea.',
 
     },
